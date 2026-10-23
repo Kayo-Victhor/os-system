@@ -51,6 +51,7 @@ Os guias especializados são a fonte principal para detalhes operacionais:
 - [Índice da documentação](docs/README.md)
 - [Desenvolvimento, banco e testes](docs/DEVELOPMENT.md)
 - [Variáveis de ambiente](docs/CONFIGURATION.md)
+- [Fundação multi-tenant](docs/MULTITENANCY.md)
 - [Contratos da API](docs/API.md)
 - [Segurança, papéis e ciclo de vida](docs/SECURITY.md)
 - [Deploy e operação](docs/DEPLOYMENT.md)
@@ -82,8 +83,9 @@ pnpm dev
 ```
 
 Antes do seed, preencha `ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD` em
-`apps/backend/.env`. O seed cria ou atualiza somente o administrador principal;
-não cria clientes, atendentes ou técnicos de exemplo.
+`apps/backend/.env`. O seed cria ou localiza a empresa inicial e cria ou
+atualiza somente o administrador principal dessa empresa; não cria clientes,
+atendentes ou técnicos de exemplo.
 
 Serviços locais:
 

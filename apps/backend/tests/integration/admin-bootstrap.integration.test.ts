@@ -4,14 +4,19 @@ import { bootstrapPrimaryAdmin } from "../../src/services/admin-bootstrap.servic
 import { verifyPassword } from "../../src/lib/password.js";
 import { resetDatabase, testPrisma } from "../helpers/test-db.js";
 import { createFixtureUser } from "../helpers/fixtures.js";
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 
 beforeEach(async () => {
   await resetDatabase();
 });
 
 describe("bootstrap do administrador principal", () => {
+  function bootstrap(input: { email: string; password: string }, tenantId = INITIAL_TENANT.id) {
+    return testPrisma.$transaction((tx) => bootstrapPrimaryAdmin(tx, { tenantId, ...input }));
+  }
+
   it("cria o primeiro ADMIN como principal", async () => {
-    const admin = await bootstrapPrimaryAdmin(testPrisma.user, {
+    const admin = await bootstrap({
       email: "principal@example.com",
       password: "senha-principal123",
     });
@@ -22,11 +27,11 @@ describe("bootstrap do administrador principal", () => {
   });
 
   it("é idempotente e preserva o id ao atualizar e-mail e senha", async () => {
-    const first = await bootstrapPrimaryAdmin(testPrisma.user, {
+    const first = await bootstrap({
       email: "principal@example.com",
       password: "senha-principal123",
     });
-    const updated = await bootstrapPrimaryAdmin(testPrisma.user, {
+    const updated = await bootstrap({
       email: "novo-principal@example.com",
       password: "senha-nova-principal123",
     });
@@ -43,7 +48,7 @@ describe("bootstrap do administrador principal", () => {
       email: "admin@os-system.local",
     });
 
-    const promoted = await bootstrapPrimaryAdmin(testPrisma.user, {
+    const promoted = await bootstrap({
       email: "principal@example.com",
       password: "senha-principal123",
     });
@@ -54,13 +59,13 @@ describe("bootstrap do administrador principal", () => {
   });
 
   it("falha quando o e-mail configurado pertence a outra conta", async () => {
-    await bootstrapPrimaryAdmin(testPrisma.user, {
+    await bootstrap({
       email: "principal@example.com",
       password: "senha-principal123",
     });
     await createFixtureUser("ATTENDANT", { email: "ocupado@example.com" });
 
-    await expect(bootstrapPrimaryAdmin(testPrisma.user, {
+    await expect(bootstrap({
       email: "ocupado@example.com",
       password: "senha-principal123",
     })).rejects.toThrow("ADMIN_EMAIL já pertence a outra conta");
@@ -69,7 +74,7 @@ describe("bootstrap do administrador principal", () => {
   it("falha quando há administradores sem principal identificável", async () => {
     await createFixtureUser("ADMIN", { email: "admin-manual@example.com" });
 
-    await expect(bootstrapPrimaryAdmin(testPrisma.user, {
+    await expect(bootstrap({
       email: "principal@example.com",
       password: "senha-principal123",
     })).rejects.toThrow("Não foi possível identificar com segurança");
@@ -79,5 +84,23 @@ describe("bootstrap do administrador principal", () => {
     await createFixtureUser("ADMIN", { isPrimaryAdmin: true });
 
     await expect(createFixtureUser("ADMIN", { isPrimaryAdmin: true })).rejects.toThrow();
+  });
+
+  it("permite um administrador principal por empresa", async () => {
+    const otherTenant = await testPrisma.tenant.create({
+      data: { name: "Outra empresa", slug: "outra-empresa" },
+    });
+    const first = await bootstrap({
+      email: "principal@example.com",
+      password: "senha-principal123",
+    });
+    const second = await bootstrap({
+      email: "principal-outra@example.com",
+      password: "senha-principal123",
+    }, otherTenant.id);
+
+    expect(first.tenantId).toBe(INITIAL_TENANT.id);
+    expect(second.tenantId).toBe(otherTenant.id);
+    expect(await testPrisma.user.count({ where: { isPrimaryAdmin: true } })).toBe(2);
   });
 });

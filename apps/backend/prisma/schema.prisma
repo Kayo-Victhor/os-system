@@ -13,6 +13,11 @@ enum UserRole {
   TECHNICIAN
 }
 
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
 enum CustomerAccountStatus {
   ACTIVE
   SUSPENDED
@@ -70,6 +75,25 @@ model User {
   serviceOrderNotes  ServiceOrderNote[]  @relation("ServiceOrderNoteAuthor")
   refreshTokens      RefreshToken[]
   passwordResetToken PasswordResetToken?
+  tenantId            String?
+  tenant              Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, role])
+}
+
+model Tenant {
+  id                           String                        @id @default(uuid())
+  name                         String
+  slug                         String                        @unique
+  status                       TenantStatus                  @default(ACTIVE)
+  createdAt                    DateTime                      @default(now())
+  updatedAt                    DateTime                      @updatedAt
+  users                        User[]
+  customers                    Customer[]
+  customerAccounts             CustomerAccount[]
+  serviceOrders                ServiceOrder[]
+  pendingCustomerRegistrations PendingCustomerRegistration[]
+  emailOutboxEntries           EmailOutbox[]
 }
 
 // Refresh tokens are stored as a hash (never the raw token) so a database
@@ -114,6 +138,10 @@ model Customer {
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   serviceOrders   ServiceOrder[]
+  tenantId        String?
+  tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt(sort: Desc)])
 }
 
 // CustomerAccount is the customer authentication identity. It is independent
@@ -131,6 +159,10 @@ model CustomerAccount {
   customer           Customer                           @relation(fields: [customerId], references: [id], onDelete: Cascade)
   passwordResetToken CustomerAccountPasswordResetToken?
   sessions            CustomerSession[]
+  tenantId             String?
+  tenant               Tenant?                             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
 }
 
 // A customer authentication session is independent from the internal User
@@ -198,8 +230,11 @@ model PendingCustomerRegistration {
   updatedAt    DateTime @updatedAt
 
   verificationToken PendingCustomerRegistrationToken?
+  tenantId          String?
+  tenant            Tenant?                           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([expiresAt])
+  @@index([tenantId, expiresAt])
 }
 
 // One current token per pending registration. Rotation replaces the stored
@@ -234,9 +269,12 @@ model EmailOutbox {
   relatedEntityId   String
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
+  tenantId          String?
+  tenant            Tenant?           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([status, availableAt])
   @@index([type, relatedEntityId])
+  @@index([tenantId, status, availableAt])
 }
 
 model ServiceOrder {
@@ -252,10 +290,12 @@ model ServiceOrder {
   customerId   String
   technicianId String?
   createdById  String
+  tenantId     String?
 
   customer   Customer            @relation(fields: [customerId], references: [id])
   technician User?               @relation("TechnicianOrders", fields: [technicianId], references: [id])
   createdBy  User                @relation("CreatedOrders", fields: [createdById], references: [id])
+  tenant     Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   events     ServiceOrderEvent[]
   notes      ServiceOrderNote[]
 
@@ -264,6 +304,7 @@ model ServiceOrder {
 
   @@index([customerId, createdAt(sort: Desc)])
   @@index([technicianId, createdAt(sort: Desc)])
+  @@index([tenantId, createdAt(sort: Desc)])
 }
 
 model ServiceOrderEvent {

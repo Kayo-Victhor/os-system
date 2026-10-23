@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "typecheck:prisma": "tsc --noEmit -p tsconfig.prisma.json",
     "seed": "tsx prisma/seed.ts",
+    "tenant:provision": "tsx scripts/provision-tenant.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:migrate": "node scripts/test-db-migrate.mjs"

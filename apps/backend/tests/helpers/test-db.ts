@@ -1,4 +1,5 @@
 import { prisma } from "../../src/lib/prisma.js";
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 
 /**
  * Same check as tests/setup.ts, re-run immediately before the destructive
@@ -44,6 +45,7 @@ export async function resetDatabase() {
   await prisma.serviceOrder.deleteMany();
   await prisma.customer.deleteMany();
   await prisma.user.deleteMany();
+  await prisma.tenant.deleteMany({ where: { id: { not: INITIAL_TENANT.id } } });
 }
 
 export { prisma as testPrisma };

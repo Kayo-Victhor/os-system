@@ -15,6 +15,11 @@
   "include": [
     "prisma.config.ts",
     "prisma/seed.ts",
+    "scripts/provision-tenant.ts",
+    "src/domain/tenant.ts",
+    "src/services/admin-bootstrap.service.ts",
+    "src/services/initial-tenant.service.ts",
+    "src/services/tenant-provisioning.service.ts",
     "src/generated/prisma/**/*.ts"
   ],
   "exclude": [
