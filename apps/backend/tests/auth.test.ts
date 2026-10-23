@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import request from "supertest";
+import request from "./helpers/request.js";
 
 // Hoisted by vitest above the imports below, so lib/prisma.js is mocked
 // before app.js (which imports it transitively) is ever evaluated.

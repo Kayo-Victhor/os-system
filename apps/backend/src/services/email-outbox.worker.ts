@@ -23,6 +23,7 @@ type OutboxType =
 
 interface ClaimedEmailOutbox {
   id: string;
+  tenantId: string | null;
   type: OutboxType;
   recipient: string;
   payload: unknown;
@@ -77,6 +78,7 @@ async function claimBatch(batchSize: number) {
     WHERE event."id" = candidates."id"
     RETURNING
       event."id",
+      event."tenantId",
       event."type",
       event."recipient",
       event."payload",
@@ -91,10 +93,14 @@ async function eventIsCurrent(event: ClaimedEmailOutbox, token: string) {
   if (event.type === "CUSTOMER_REGISTRATION_VERIFICATION") {
     const stored = await prisma.pendingCustomerRegistrationToken.findUnique({
       where: { id: event.relatedEntityId },
-      include: { pendingRegistration: { select: { expiresAt: true } } },
+      include: { pendingRegistration: { select: { expiresAt: true, tenantId: true, tenant: { select: { slug: true, status: true } } } } },
     });
     return Boolean(
       stored &&
+        stored.pendingRegistration.tenantId !== null &&
+        stored.pendingRegistration.tenantId === event.tenantId &&
+        stored.pendingRegistration.tenant?.status === "ACTIVE" &&
+        stored.pendingRegistration.tenant.slug === payloadTenantSlug(event.payload) &&
         stored.tokenHash === hashPendingCustomerRegistrationToken(token) &&
         stored.expiresAt > now &&
         stored.pendingRegistration.expiresAt > now,
@@ -126,14 +132,22 @@ async function eventIsCurrent(event: ClaimedEmailOutbox, token: string) {
   );
 }
 
+function payloadTenantSlug(payload: unknown) {
+  return typeof payload === "object" && payload !== null
+    && "tenantSlug" in payload && typeof payload.tenantSlug === "string"
+    ? payload.tenantSlug : undefined;
+}
+
 async function deliver(event: ClaimedEmailOutbox, token: string) {
+  const tenantSlug = payloadTenantSlug(event.payload);
   if (event.type === "CUSTOMER_REGISTRATION_VERIFICATION") {
-    return sendCustomerRegistrationVerificationEmail({ to: event.recipient, token });
+    if (!tenantSlug) throw new EmailDeliveryError(false, "EMAIL_TENANT_CONFIGURATION");
+    return sendCustomerRegistrationVerificationEmail({ to: event.recipient, token, tenantSlug });
   }
   if (event.type === "CUSTOMER_PASSWORD_RESET") {
-    return sendCustomerAccountPasswordResetEmail({ to: event.recipient, token });
+    return sendCustomerAccountPasswordResetEmail({ to: event.recipient, token, tenantSlug });
   }
-  return sendPasswordResetEmail({ to: event.recipient, token });
+  return sendPasswordResetEmail({ to: event.recipient, token, tenantSlug });
 }
 
 async function markFailed(event: ClaimedEmailOutbox, code: string) {

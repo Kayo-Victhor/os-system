@@ -65,21 +65,32 @@ describe("serviço de e-mail da Brevo", () => {
     await sendCustomerRegistrationVerificationEmail({
       to: "novo-cliente@example.com",
       token: "token-pendente-seguro",
+      tenantSlug: "empresa-teste",
     });
 
     const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(payload.to).toEqual([{ email: "novo-cliente@example.com" }]);
     expect(payload.subject).toBe("Confirme seu cadastro de cliente no OS System");
     expect(payload.htmlContent).toContain("24 horas");
-    expect(payload.htmlContent).toContain("http://localhost:5173/confirmar-cadastro?token=token-pendente-seguro");
+    expect(payload.htmlContent).toContain("http://localhost:5173/empresa/empresa-teste/confirmar-cadastro?token=token-pendente-seguro");
     expect(payload.htmlContent).toContain("ignore");
+  });
+
+  it("não gera confirmação sem contexto de empresa", async () => {
+    configureBrevo();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sendCustomerRegistrationVerificationEmail({
+      to: "cliente@example.com", token: "token-seguro", tenantSlug: "",
+    })).rejects.toMatchObject({ code: "EMAIL_TENANT_CONFIGURATION" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it.each([400, 401, 403, 429, 500, 503])("normaliza erro HTTP %i sem expor segredos", async (status) => {
     configureBrevo();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
 
-    await expect(sendCustomerRegistrationVerificationEmail({ to: "cliente@example.com", token: "token-seguro" })).rejects.toEqual(
+    await expect(sendCustomerRegistrationVerificationEmail({ to: "cliente@example.com", token: "token-seguro", tenantSlug: "empresa-teste" })).rejects.toEqual(
       expect.objectContaining({ name: "EmailDeliveryError", message: "Não foi possível enviar o e-mail de verificação" }),
     );
   });
@@ -96,6 +107,7 @@ describe("serviço de e-mail da Brevo", () => {
       sendCustomerRegistrationVerificationEmail({
         to: "cliente@example.com",
         token: "token-seguro",
+        tenantSlug: "empresa-teste",
       }),
     ).rejects.toEqual(expect.objectContaining({ retryable }));
   });
@@ -107,7 +119,7 @@ describe("serviço de e-mail da Brevo", () => {
       const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
       vi.stubGlobal("fetch", vi.fn().mockRejectedValue(error));
 
-      await expect(sendCustomerRegistrationVerificationEmail({ to: "cliente@example.com", token: "token-seguro" })).rejects.toBeInstanceOf(EmailDeliveryError);
+      await expect(sendCustomerRegistrationVerificationEmail({ to: "cliente@example.com", token: "token-seguro", tenantSlug: "empresa-teste" })).rejects.toBeInstanceOf(EmailDeliveryError);
       expect(consoleError).not.toHaveBeenCalled();
     },
   );

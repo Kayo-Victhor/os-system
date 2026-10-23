@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import request from "supertest";
+import request from "./helpers/request.js";
 
 vi.mock("../src/lib/prisma.js", async () => {
   const { prismaMock } = await import("./helpers/prisma-mock.js");
@@ -104,7 +104,7 @@ describe("DELETE /users/:id", () => {
     prismaMock.user.findUnique.mockResolvedValueOnce(
       makeUser({ id: "admin-2", role: "ADMIN" }),
     );
-    prismaMock.user.count.mockResolvedValueOnce(0);
+    prismaMock.user.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
     const res = await request(app)
       .delete("/users/admin-2")
@@ -137,7 +137,7 @@ describe("PATCH /users/:id", () => {
     prismaMock.user.findUnique.mockResolvedValueOnce(
       makeUser({ id: "admin-2", role: "ADMIN" }),
     );
-    prismaMock.user.count.mockResolvedValueOnce(0);
+    prismaMock.user.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
     const res = await request(app)
       .patch("/users/admin-2")

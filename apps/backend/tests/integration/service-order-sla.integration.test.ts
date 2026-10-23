@@ -1,5 +1,6 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { beforeEach, describe, expect, it } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import type { ServiceOrderPriority } from "../../src/generated/prisma/client.js";
@@ -55,6 +56,7 @@ describe("SLA de resolução de ServiceOrder", () => {
 
     await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "sla-portal@example.com",
         passwordHash: await hashPassword("customer-password-123"),

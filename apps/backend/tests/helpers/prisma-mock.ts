@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 
 /**
  * A minimal hand-rolled Prisma mock covering only the methods this project
@@ -11,6 +12,7 @@ import { vi } from "vitest";
  * transparent than adding a new dependency for it.
  */
 export const prismaMock = {
+  tenant: { findUnique: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
   user: {
@@ -32,6 +34,7 @@ export const prismaMock = {
     delete: vi.fn(),
   },
   customerAccount: {
+    count: vi.fn(),
     findUnique: vi.fn(),
     findFirst: vi.fn(),
     create: vi.fn(),
@@ -99,4 +102,7 @@ export function resetPrismaMock() {
     async (callback: (tx: typeof prismaMock) => unknown) => callback(prismaMock),
   );
   prismaMock.serviceOrderEvent.create.mockResolvedValue({});
+  prismaMock.tenant.findUnique.mockResolvedValue({ ...INITIAL_TENANT, status: "ACTIVE" });
+  prismaMock.user.count.mockResolvedValue(1);
+  prismaMock.customerAccount.count.mockResolvedValue(1);
 }

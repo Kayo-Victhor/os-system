@@ -1,10 +1,11 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Response } from "express";
 
 import { CUSTOMER_ACCESS_TOKEN_COOKIE } from "../lib/cookies.js";
 import { prisma } from "../lib/prisma.js";
 import { verifyCustomerAccessToken } from "../lib/tokens.js";
+import { tenantMiddleware, requestTenant, type TenantRequest } from "./tenant.middleware.js";
 
-export interface CustomerAuthenticatedRequest extends Request {
+export interface CustomerAuthenticatedRequest extends TenantRequest {
   customerAccountId?: string;
   customerId?: string;
   customerSessionId?: string;
@@ -25,7 +26,18 @@ export async function customerAuthMiddleware(
   }
 
   try {
+    if (!req.tenant) {
+      await tenantMiddleware(req, res, (error) => {
+        if (error) next(error);
+        else void customerAuthMiddleware(req, res, next);
+      });
+      return;
+    }
     const payload = verifyCustomerAccessToken(token);
+    const tenant = requestTenant(req);
+    if (payload.tenantId !== tenant.id) {
+      res.status(401).json({ error: "Sessão inválida ou expirada" }); return;
+    }
     const session = await prisma.customerSession.findFirst({
       where: {
         id: payload.sid,
@@ -33,6 +45,9 @@ export async function customerAuthMiddleware(
         revokedAt: null,
         expiresAt: { gt: new Date() },
         customerAccount: {
+          tenantId: tenant.id,
+          tenant: { status: "ACTIVE" },
+          customer: { tenantId: tenant.id },
           status: "ACTIVE",
           emailVerifiedAt: { not: null },
         },

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import { resetDatabase, testPrisma } from "../helpers/test-db.js";

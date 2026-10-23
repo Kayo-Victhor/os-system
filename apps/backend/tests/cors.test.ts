@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import request from "supertest";
+import request from "./helpers/request.js";
 
 // app.ts (and everything it imports, including lib/prisma.js) is
 // evaluated once per fresh import — mock Prisma before each dynamic
@@ -28,6 +28,17 @@ afterEach(() => {
 });
 
 describe("CORS — environment-aware allowed origins", () => {
+  it("autoriza o cabeçalho de empresa no preflight local", async () => {
+    process.env.NODE_ENV = "test";
+    process.env.CORS_ORIGIN = "http://localhost:5173";
+    const { default: app } = await import("../src/app.js");
+    const response = await request(app).options("/auth/login")
+      .set("Origin", "http://localhost:5173")
+      .set("Access-Control-Request-Method", "POST")
+      .set("Access-Control-Request-Headers", "content-type,x-tenant-slug,x-csrf-token");
+    expect(response.status).toBe(200);
+    expect(response.headers["access-control-allow-headers"]).toContain("x-tenant-slug");
+  });
   it("allows localhost:5173 outside production", async () => {
     process.env.NODE_ENV = "test";
     delete process.env.CORS_ORIGIN;

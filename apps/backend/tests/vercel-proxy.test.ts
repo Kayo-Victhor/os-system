@@ -122,6 +122,7 @@ describe("proxy server-side da Vercel", () => {
           "content-type": "application/json",
           cookie: "csrf_token=abc",
           "x-csrf-token": "abc",
+          "x-tenant-slug": "empresa-a",
           "x-vercel-forwarded-for": "203.0.113.42",
           "x-forwarded-for": "198.51.100.99",
           "x-real-ip": "192.0.2.99",
@@ -149,6 +150,7 @@ describe("proxy server-side da Vercel", () => {
     expect(headers.get("x-real-ip")).toBeNull();
     expect(headers.get("cookie")).toBe("csrf_token=abc");
     expect(headers.get("x-csrf-token")).toBe("abc");
+    expect(headers.get("x-tenant-slug")).toBe("empresa-a");
 
     const timestamp = headers.get(PROXY_TIMESTAMP_HEADER)!;
     expect(headers.get(PROXY_SIGNATURE_HEADER)).toBe(createProxySignature(

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import request from "supertest";
+import request from "./helpers/request.js";
 
 vi.mock("../src/lib/prisma.js", async () => {
   const { prismaMock } = await import("./helpers/prisma-mock.js");

@@ -1,5 +1,6 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { beforeEach, describe, expect, it } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import { hashPassword } from "../../src/lib/password.js";
@@ -21,6 +22,7 @@ beforeEach(async () => {
 async function customerCookie(customerId: string, email: string) {
   await testPrisma.customerAccount.create({
     data: {
+      tenantId: INITIAL_TENANT.id,
       customerId,
       email,
       passwordHash: await hashPassword(CUSTOMER_PASSWORD),

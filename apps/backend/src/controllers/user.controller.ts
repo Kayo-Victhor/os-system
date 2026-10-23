@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { requestTenant } from "../middlewares/tenant.middleware.js";
 import type { Request } from "express";
 
 import {
@@ -34,7 +35,7 @@ export async function createUserController(
   }
 
   try {
-    const user = await createUser(result.data);
+    const user = await createUser(result.data, requestTenant(req).id);
 
     res.status(201).json(user);
   } catch (error) {

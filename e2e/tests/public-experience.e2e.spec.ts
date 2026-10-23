@@ -1,3 +1,4 @@
+import { gotoCompany } from "../support/navigation.js";
 import { expect, test } from "../support/fixtures.js";
 import { openCredentialLink } from "../support/credential-links.js";
 import { createE2ECustomerAccount, createE2EServiceOrder } from "../support/database.js";
@@ -6,7 +7,7 @@ import { createE2ECustomerAccount, createE2EServiceOrder } from "../support/data
 test.use({ trace: "off", screenshot: "off" });
 
 test("recuperação interna mantém validação, foco e acesso com a nova senha", async ({ page, admin, database }) => {
-  await page.goto("/esqueci-senha");
+  await gotoCompany(page, "/esqueci-senha");
   await page.getByLabel("E-mail *").fill(admin.email);
   await page.getByRole("button", { name: "Enviar instruções" }).click();
   await expect(page.getByRole("status")).toContainText("enviaremos");
@@ -32,20 +33,20 @@ test("recuperação interna mantém validação, foco e acesso com a nova senha"
   await page.getByLabel("E-mail *").fill(admin.email);
   await page.getByLabel("Senha *").fill(password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/empresa\/os-system\/?$/);
 });
 
 test("portal móvel preserva navegação, foco e separação das sessões", async ({ page, admin, runId }) => {
   const customer = await createE2ECustomerAccount(runId);
   const order = await createE2EServiceOrder({ customerId: customer.customer.id, createdById: admin.id, runId });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/login");
+  await gotoCompany(page, "/login");
   await page.getByLabel("E-mail *").fill(admin.email);
   await page.getByLabel("Senha *").fill(admin.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/empresa\/os-system\/?$/);
 
-  await page.goto("/customer/login");
+  await gotoCompany(page, "/customer/login");
   await page.getByLabel("E-mail *").fill(customer.email);
   await page.getByLabel("Senha *").fill("Senha-incorreta-Aa1!");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
@@ -66,8 +67,8 @@ test("portal móvel preserva navegação, foco e separação das sessões", asyn
   await expect(page).toHaveURL(/\/customer\/area$/);
   await page.getByRole("button", { name: "Sair da conta" }).click();
   await expect(page).toHaveURL(/\/customer\/login$/);
-  await page.goto("/");
+  await gotoCompany(page, "/");
   await expect(page.getByRole("heading", { name: `Olá, ${admin.name.split(" ")[0]}` })).toBeVisible();
-  await page.goto("/customer/area");
+  await gotoCompany(page, "/customer/area");
   await expect(page).toHaveURL(/\/customer\/login$/);
 });

@@ -21,12 +21,14 @@ export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 export interface AccessTokenPayload {
   sub: string;
   role: UserRole;
+  tenantId: string;
 }
 
 export interface CustomerAccessTokenPayload {
   sub: string;
   sid: string;
   principalType: "CUSTOMER_ACCOUNT";
+  tenantId: string;
 }
 
 const INTERNAL_USER_ROLES = new Set<UserRole>([
@@ -64,6 +66,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
     decoded.sub.length === 0 ||
     typeof decoded.role !== "string" ||
     !INTERNAL_USER_ROLES.has(decoded.role as UserRole) ||
+    !isUuidClaim(decoded.tenantId) ||
     hasOwnClaim(decoded, "principalType") ||
     hasOwnClaim(decoded, "sid") ||
     hasOwnClaim(decoded, "customerId") ||
@@ -72,7 +75,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
     throw new Error("Token de acesso inválido");
   }
 
-  return { sub: decoded.sub, role: decoded.role as UserRole };
+  return { sub: decoded.sub, role: decoded.role as UserRole, tenantId: decoded.tenantId };
 }
 
 export const CUSTOMER_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
@@ -98,6 +101,7 @@ export function verifyCustomerAccessToken(
     typeof decoded === "string" ||
     !isUuidClaim(decoded.sub) ||
     !isUuidClaim(decoded.sid) ||
+    !isUuidClaim(decoded.tenantId) ||
     decoded.principalType !== "CUSTOMER_ACCOUNT" ||
     hasOwnClaim(decoded, "role") ||
     hasOwnClaim(decoded, "userId") ||
@@ -111,6 +115,7 @@ export function verifyCustomerAccessToken(
     sub: decoded.sub,
     sid: decoded.sid,
     principalType: "CUSTOMER_ACCOUNT",
+    tenantId: decoded.tenantId,
   };
 }
 

@@ -20,6 +20,7 @@ const FORWARDED_REQUEST_HEADERS = new Set([
   "referer",
   "user-agent",
   "x-csrf-token",
+  "x-tenant-slug",
 ]);
 
 const OMITTED_RESPONSE_HEADERS = new Set([

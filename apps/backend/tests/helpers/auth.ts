@@ -1,5 +1,6 @@
 import { signAccessToken } from "../../src/lib/tokens.js";
 import type { UserRole } from "../../src/generated/prisma/client.js";
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 
 /**
  * Builds a Cookie header + matching CSRF header for an authenticated
@@ -8,7 +9,7 @@ import type { UserRole } from "../../src/generated/prisma/client.js";
  * scenarios directly, while auth.test.ts covers the login flow itself.
  */
 export function authAs(userId: string, role: UserRole) {
-  const accessToken = signAccessToken({ sub: userId, role });
+  const accessToken = signAccessToken({ sub: userId, role, tenantId: INITIAL_TENANT.id });
   const csrfToken = "test-csrf-token";
 
   return {

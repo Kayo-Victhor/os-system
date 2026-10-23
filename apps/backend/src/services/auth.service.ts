@@ -12,6 +12,7 @@ import {
   hashPasswordResetToken,
 } from "../lib/tokens.js";
 import { enqueueLinkEmail } from "./email-outbox.service.js";
+import type { TenantContext } from "../middlewares/tenant.middleware.js";
 
 export interface SessionResult {
   accessToken: string;
@@ -31,13 +32,13 @@ interface LockedRefreshToken {
   id: string;
 }
 
-async function issueSession(userId: string): Promise<{
+async function issueSession(userId: string, tenantId: string): Promise<{
   accessToken: string;
   refreshToken: string;
 }> {
-  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId, tenantId, tenant: { status: "ACTIVE" } } });
 
-  const accessToken = signAccessToken({ sub: user.id, role: user.role });
+  const accessToken = signAccessToken({ sub: user.id, role: user.role, tenantId });
   const { token: refreshToken, tokenHash } = generateRefreshToken();
 
   await prisma.refreshToken.create({
@@ -61,8 +62,8 @@ function sessionUser(user: { id: string; name: string; email: string; role: User
   };
 }
 
-export async function loginUser(data: LoginInput): Promise<LoginResult> {
-  const user = await prisma.user.findUnique({ where: { email: data.email } });
+export async function loginUser(data: LoginInput, tenant: TenantContext): Promise<LoginResult> {
+  const user = await prisma.user.findUnique({ where: { email: data.email, tenantId: tenant.id, tenant: { status: "ACTIVE" } } });
 
   // Always compare a hash, including for an unknown address, so timing does
   // not reveal whether an account exists.
@@ -72,7 +73,7 @@ export async function loginUser(data: LoginInput): Promise<LoginResult> {
   const passwordValid = await verifyPassword(passwordHash, data.password);
 
   if (!user || !passwordValid) return null;
-  const { accessToken, refreshToken } = await issueSession(user.id);
+  const { accessToken, refreshToken } = await issueSession(user.id, tenant.id);
   return { accessToken, refreshToken, user: sessionUser(user) };
 }
 
@@ -80,7 +81,7 @@ export async function loginUser(data: LoginInput): Promise<LoginResult> {
  * Rotates a refresh token. Reuse of a revoked or expired token revokes every
  * active refresh token for that user, treating it as a theft signal.
  */
-export async function refreshSession(presentedToken: string): Promise<SessionResult | null> {
+export async function refreshSession(presentedToken: string, tenant: TenantContext): Promise<SessionResult | null> {
   const tokenHash = hashToken(presentedToken);
   const nextRefresh = generateRefreshToken();
 
@@ -98,6 +99,7 @@ export async function refreshSession(presentedToken: string): Promise<SessionRes
       include: { user: true },
     });
     const now = new Date();
+    if (!await tx.user.count({ where: { id: stored.userId, tenantId: tenant.id, tenant: { status: "ACTIVE" } } })) return null;
     const isExpired = stored.expiresAt <= now;
 
     if (stored.revokedAt || isExpired) {
@@ -121,14 +123,14 @@ export async function refreshSession(presentedToken: string): Promise<SessionRes
     });
 
     return {
-      accessToken: signAccessToken({ sub: stored.user.id, role: stored.user.role }),
+      accessToken: signAccessToken({ sub: stored.user.id, role: stored.user.role, tenantId: tenant.id }),
       refreshToken: nextRefresh.token,
       user: sessionUser(stored.user),
     };
   });
 }
 
-export async function revokeRefreshToken(presentedToken: string) {
+export async function revokeRefreshToken(presentedToken: string, tenant: TenantContext) {
   const tokenHash = hashToken(presentedToken);
   await prisma.$transaction(async (tx) => {
     const [candidate] = await tx.$queryRaw<LockedRefreshToken[]>`
@@ -144,6 +146,7 @@ export async function revokeRefreshToken(presentedToken: string) {
       select: { id: true, userId: true, revokedAt: true },
     });
     const now = new Date();
+    if (!await tx.user.count({ where: { id: stored.userId, tenantId: tenant.id, tenant: { status: "ACTIVE" } } })) return;
 
     if (stored.revokedAt) {
       // A concurrent refresh already replaced the presented token. Revoke
@@ -164,9 +167,9 @@ export async function revokeRefreshToken(presentedToken: string) {
 
 /** Returns false for absent accounts. The controller always gives
  * the same accepted response, so this result can never enumerate users. */
-export async function requestPasswordReset(email: string): Promise<boolean> {
+export async function requestPasswordReset(email: string, tenant: TenantContext): Promise<boolean> {
   const user = await prisma.user.findUnique({
-    where: { email },
+    where: { email, tenantId: tenant.id, tenant: { status: "ACTIVE" } },
     select: { id: true, email: true },
   });
   if (!user) return false;
@@ -181,7 +184,7 @@ export async function requestPasswordReset(email: string): Promise<boolean> {
       FOR UPDATE
     `;
     const currentUser = await tx.user.findUnique({
-      where: { id: user.id },
+      where: { id: user.id, tenantId: tenant.id, tenant: { status: "ACTIVE" } },
       select: { email: true },
     });
     if (!currentUser) return false;
@@ -199,6 +202,7 @@ export async function requestPasswordReset(email: string): Promise<boolean> {
       token,
       tokenHash,
       relatedEntityId: resetToken.id,
+      tenant,
     });
     return true;
   });
@@ -206,15 +210,15 @@ export async function requestPasswordReset(email: string): Promise<boolean> {
 
 /** Atomically consumes the link, replaces the Argon2id hash, and invalidates
  * every existing refresh session so a compromised session cannot survive. */
-export async function resetPassword(token: string, password: string): Promise<boolean> {
+export async function resetPassword(token: string, password: string, tenant: TenantContext): Promise<boolean> {
   const tokenHash = hashPasswordResetToken(token);
   const now = new Date();
-  const stored = await prisma.passwordResetToken.findUnique({ where: { tokenHash } });
+  const stored = await prisma.passwordResetToken.findUnique({ where: { tokenHash, user: { tenantId: tenant.id, tenant: { status: "ACTIVE" } } } });
   if (!stored || stored.usedAt || stored.expiresAt <= now) return false;
   const passwordHash = await hashPassword(password);
   return prisma.$transaction(async (tx) => {
     const claimed = await tx.passwordResetToken.updateMany({
-      where: { id: stored.id, tokenHash, usedAt: null, expiresAt: { gt: now } },
+      where: { id: stored.id, tokenHash, usedAt: null, expiresAt: { gt: now }, user: { tenantId: tenant.id, tenant: { status: "ACTIVE" } } },
       data: { usedAt: now },
     });
     if (claimed.count !== 1) return false;

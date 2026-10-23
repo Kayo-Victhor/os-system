@@ -9,6 +9,7 @@ import {
   verifyCustomerAccessToken,
 } from "../lib/tokens.js";
 import type { CustomerLoginInput } from "../schemas/auth.schema.js";
+import type { TenantContext } from "../middlewares/tenant.middleware.js";
 
 const DUMMY_PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -102,9 +103,10 @@ async function loadPublicCustomerAccount(customerAccountId: string) {
 
 export async function loginCustomerAccount(
   data: CustomerLoginInput,
+  tenant: TenantContext,
 ): Promise<CustomerSessionResult | null> {
   const account = await prisma.customerAccount.findUnique({
-    where: { email: normalizeEmail(data.email) },
+    where: { email: normalizeEmail(data.email), tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
     include: { customer: true },
   });
   const passwordValid = await verifyPassword(
@@ -132,6 +134,7 @@ export async function loginCustomerAccount(
       WHERE "id" = ${account.id}
       FOR UPDATE
     `;
+    if (!await tx.customerAccount.count({ where: { id: account.id, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } } })) return null;
     if (
       !locked ||
       locked.passwordHash !== account.passwordHash ||
@@ -159,6 +162,7 @@ export async function loginCustomerAccount(
       sub: account.id,
       sid: session.id,
       principalType: "CUSTOMER_ACCOUNT",
+      tenantId: tenant.id,
     }),
     refreshToken,
     customerAccount: publicCustomerAccount(account),
@@ -167,6 +171,7 @@ export async function loginCustomerAccount(
 
 export async function refreshCustomerSession(
   presentedToken: string,
+  tenant: TenantContext,
 ): Promise<CustomerSessionResult | null> {
   const tokenHash = hashCustomerSessionRefreshToken(presentedToken);
   const nextRefresh = generateCustomerSessionRefreshToken();
@@ -212,6 +217,7 @@ export async function refreshCustomerSession(
     `;
 
     if (!stored) return null;
+    if (!await tx.customerAccount.count({ where: { id: stored.customerAccountId, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } } })) return null;
 
     const now = new Date();
     const invalid =
@@ -260,6 +266,7 @@ export async function refreshCustomerSession(
       sub: rotated.customerAccountId,
       sid: rotated.customerSessionId,
       principalType: "CUSTOMER_ACCOUNT",
+      tenantId: tenant.id,
     }),
     refreshToken: nextRefresh.token,
     customerAccount: publicCustomerAccount(account),
@@ -269,7 +276,7 @@ export async function refreshCustomerSession(
 export async function revokeCustomerSession(credentials: {
   accessToken?: string;
   refreshToken?: string;
-}) {
+}, tenant: TenantContext) {
   const sessions: Array<{ id: string; customerAccountId?: string }> = [];
 
   if (credentials.refreshToken) {
@@ -284,7 +291,7 @@ export async function revokeCustomerSession(credentials: {
   if (credentials.accessToken) {
     try {
       const payload = verifyCustomerAccessToken(credentials.accessToken);
-      sessions.push({ id: payload.sid, customerAccountId: payload.sub });
+      if (payload.tenantId === tenant.id) sessions.push({ id: payload.sid, customerAccountId: payload.sub });
     } catch {
       // Logout remains idempotent: an invalid/expired access token must not
       // prevent cookie cleanup or reveal token validation details.
@@ -296,6 +303,7 @@ export async function revokeCustomerSession(credentials: {
   await prisma.customerSession.updateMany({
     where: {
       revokedAt: null,
+      customerAccount: { tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
       OR: sessions.map(({ id, customerAccountId }) => ({
         id,
         ...(customerAccountId ? { customerAccountId } : {}),

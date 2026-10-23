@@ -1,5 +1,6 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import { verifyPassword } from "../../src/lib/password.js";
@@ -147,6 +148,7 @@ describe("Cadastro pendente — conflitos sem enumeração", () => {
     const customer = await createFixtureCustomer();
     await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "joao.cliente@example.com",
         passwordHash: "hash-existente",

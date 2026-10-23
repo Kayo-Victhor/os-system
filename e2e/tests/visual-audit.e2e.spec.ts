@@ -1,3 +1,4 @@
+import { gotoCompany } from "../support/navigation.js";
 import { expect, test, type Page } from "@playwright/test";
 import {
   createE2ECustomerAccount,
@@ -23,11 +24,11 @@ function monitor(page: Page, expectedStatuses = [401]) {
 }
 
 async function login(page: Page, user: { email: string; password: string }, customer = false) {
-  await page.goto(customer ? "/customer/login" : "/login");
+  await gotoCompany(page, customer ? "/customer/login" : "/login");
   await page.getByLabel("E-mail *").fill(user.email);
   await page.getByLabel("Senha *").fill(user.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(customer ? /\/customer\/area$/ : /\/$/);
+  await expect(page).toHaveURL(customer ? /\/customer\/area$/ : /\/empresa\/os-system\/?$/);
 }
 
 test("confirmação mantém foco, tabela rola internamente e textos auxiliares têm contraste", async ({ page }) => {
@@ -57,7 +58,7 @@ test("confirmação mantém foco, tabela rola internamente e textos auxiliares t
   ratios.forEach(ratio => expect(ratio).toBeGreaterThanOrEqual(4.5));
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/service-orders");
+  await gotoCompany(page, "/service-orders");
   const table = page.getByRole("region", { name: "Ordens de serviço", exact: true });
   await expect(table.getByRole("row")).toHaveCount(2);
   expect(await table.locator("tbody td").first().evaluate(e => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(220);
@@ -68,7 +69,7 @@ test("confirmação mantém foco, tabela rola internamente e textos auxiliares t
 
   let deletions = 0;
   page.on("request", request => { if (request.method() === "DELETE") deletions++; });
-  await page.goto("/users");
+  await gotoCompany(page, "/users");
   const trigger = page.getByRole("row").filter({ hasText: technician.email }).getByRole("button", { name: "Excluir", exact: true });
   await trigger.click();
   const dialog = page.getByRole("alertdialog", { name: "Excluir usuário" });
@@ -96,14 +97,14 @@ test("portal acomoda título longo e restauração da sessão nos breakpoints", 
   await login(page, customer, true);
   for (const width of [390, 761, 840, 841, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
-    await page.goto(`/customer/service-orders/${order.id}`);
+    await gotoCompany(page, `/customer/service-orders/${order.id}`);
     await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const endpoint = "http://127.0.0.1:3333/auth/customer/me";
     await page.route(endpoint, async route => { await gate; await route.continue(); });
-    await page.goto("/customer/area", { waitUntil: "domcontentloaded" });
+    await gotoCompany(page, "/customer/area", { waitUntil: "domcontentloaded" });
     await expect(page.locator(".session-shell")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (width <= 840) await expect(page.locator(".session-sidebar")).toBeHidden();
@@ -124,7 +125,7 @@ test("tentar novamente recupera as cinco telas internas após indisponibilidade"
     await page.route(pattern, route => new URL(route.request().url()).pathname.startsWith("/auth")
       ? route.continue()
       : route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Indisponibilidade simulada." }) }));
-    await page.goto(pathname);
+    await gotoCompany(page, pathname);
     await expect(page.getByRole("alert")).toBeVisible();
     await page.unroute(pattern);
     const response = page.waitForResponse(result => new URL(result.url()).pathname !== "/auth/me" && result.ok());

@@ -1,3 +1,4 @@
+import { gotoCompany } from "../support/navigation.js";
 import { mkdirSync } from "node:fs";
 import { test, expect } from "../support/fixtures.js";
 import { createE2ECustomerAccount, createE2EServiceOrder } from "../support/database.js";
@@ -85,12 +86,12 @@ test("fila renderiza a criticidade do SLA antes dos itens sem prazo e terminais"
     }
   }
 
-  await page.goto("/login");
+  await gotoCompany(page, "/login");
   await page.getByLabel("E-mail *").fill(admin.email);
   await page.getByLabel("Senha *").fill(admin.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await page.goto("/service-orders");
+  await expect(page).toHaveURL(/\/empresa\/os-system\/?$/);
+  await gotoCompany(page, "/service-orders");
 
   await expect(page.locator(".order-title")).toHaveText([
     "Fila SLA Vencida urgente",
@@ -132,17 +133,17 @@ test("lista e detalhe exibem SLA real sem consultas por linha e sem expor campos
     } });
     orders.push({ ...order, label });
   }
-  await page.goto("/login");
+  await gotoCompany(page, "/login");
   await page.getByLabel("E-mail *").fill(admin.email);
   await page.getByLabel("Senha *").fill(admin.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/empresa\/os-system\/?$/);
   const detailRequests: string[] = [];
   page.on("request", request => {
     if (/\/service-orders\/[^/?]+$/.test(new URL(request.url()).pathname)) detailRequests.push(request.url());
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto("/service-orders");
+  await gotoCompany(page, "/service-orders");
   await expect(page.getByRole("columnheader", { name: "Prazo / SLA" })).toBeVisible();
   for (const order of orders) await expect(page.getByRole("row").filter({ hasText: order.title }).locator(".resolution-sla .badge")).toHaveText(order.label);
   expect(detailRequests).toEqual([]);
@@ -162,7 +163,7 @@ test("lista e detalhe exibem SLA real sem consultas por linha e sem expor campos
   await page.evaluate(() => scrollTo(0, 0));
   if (captureDir) await page.screenshot({ path: `${captureDir}/lista-mobile.png`, fullPage: false, animations: "disabled" });
   for (const order of orders) {
-    await page.goto(`/service-orders/${order.id}`);
+    await gotoCompany(page, `/service-orders/${order.id}`);
     const sla = page.locator(".internal-order-context").locator(".ui-page-section").filter({ has: page.getByRole("heading", { name: "SLA de resolução", exact: true }) });
     await expect(sla.locator(".badge")).toHaveText(order.label);
     if (order.label === "Sem SLA registrado") {
@@ -196,27 +197,27 @@ test("lista e detalhe exibem SLA real sem consultas por linha e sem expor campos
     }
     await route.fulfill({ response, json });
   });
-  await page.goto(`/service-orders/${orders[0].id}`);
+  await gotoCompany(page, `/service-orders/${orders[0].id}`);
   await expect(page.locator(".resolution-sla .badge")).toHaveText("Sem SLA registrado");
   await expect(page.locator(".resolution-sla time")).toHaveCount(0);
-  await page.goto("/service-orders");
+  await gotoCompany(page, "/service-orders");
   await expect(page.locator(".resolution-sla .badge")).toHaveText(orders.map(() => "Sem SLA registrado"));
   await page.unroute(compatibilityRoute);
   await page.context().clearCookies();
-  await page.goto("/customer/login");
+  await gotoCompany(page, "/customer/login");
   await page.getByLabel("E-mail *").fill(customer.email);
   await page.getByLabel("Senha *").fill(customer.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).toHaveURL(/\/customer\/area$/);
   for (const path of ["/auth/customer/service-orders", `/auth/customer/service-orders/${orders[0].id}`]) {
-    const response = await page.request.get(`http://127.0.0.1:3333${path}`);
+    const response = await page.request.get(`http://127.0.0.1:3333${path}`, { headers: { "x-tenant-slug": "os-system" } });
     expect(response.ok()).toBe(true);
     const json = await response.json();
     for (const item of Array.isArray(json) ? json : [json]) {
       for (const field of ["resolutionSlaMinutes", "resolutionDueAt", "resolutionSlaStatus", "completedAt"]) expect(item).not.toHaveProperty(field);
     }
   }
-  await page.goto(`/customer/service-orders/${orders[0].id}`);
+  await gotoCompany(page, `/customer/service-orders/${orders[0].id}`);
   await expect(page.getByRole("heading", { name: orders[0].title, exact: true })).toBeVisible();
   await expect(page.getByText("SLA de resolução", { exact: true })).toHaveCount(0);
 });

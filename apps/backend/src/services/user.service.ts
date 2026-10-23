@@ -36,7 +36,7 @@ async function assertIdentityEmailAvailable(
   if (user || customerAccount) throw new IdentityEmailConflictError();
 }
 
-export async function createUser(data: CreateUserInput) {
+export async function createUser(data: CreateUserInput, tenantId: string) {
   const passwordHash = await hashPassword(data.password);
   return prisma.$transaction(async (tx) => {
     const email = await lockIdentityEmail(tx, data.email);
@@ -49,6 +49,7 @@ export async function createUser(data: CreateUserInput) {
         password: passwordHash,
         role: data.role,
         isPrimaryAdmin: false,
+        tenantId,
       },
       select: {
         id: true,

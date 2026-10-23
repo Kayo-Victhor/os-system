@@ -1,3 +1,4 @@
+import { gotoCompany } from "../support/navigation.js";
 import type { Response } from "@playwright/test";
 
 import { expect, test, type Page } from "../support/fixtures.js";
@@ -13,7 +14,7 @@ import {
 const API_ORIGIN = "http://127.0.0.1:3333";
 
 async function login(page: Page, user: Pick<E2EUser, "email" | "password" | "name">) {
-  await page.goto("/login");
+  await gotoCompany(page, "/login");
   await expect(page.getByRole("heading", { name: "Entrar na central" })).toBeVisible();
   await page.getByRole("textbox", { name: "E-mail *" }).fill(user.email);
   await page.getByRole("textbox", { name: "Senha *" }).fill(user.password);
@@ -48,7 +49,7 @@ async function createInternalUserThroughUI(
     role: InternalUserRole;
   },
 ) {
-  await page.goto("/users");
+  await gotoCompany(page, "/users");
   await page.getByRole("link", { name: "Novo usuário" }).click();
   await page.getByRole("textbox", { name: "Nome *" }).fill(user.name);
   await page.getByRole("textbox", { name: "E-mail *" }).fill(user.email);
@@ -133,7 +134,7 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
   });
 
   const customerId = await test.step("cria e lista o cliente", async () => {
-    await page.goto("/customers/new");
+    await gotoCompany(page, "/customers/new");
     await page.getByRole("textbox", { name: "Nome *" }).fill(customerName);
     await page.getByRole("textbox", { name: "E-mail" }).fill(customerEmail);
     await page.getByRole("textbox", { name: "Telefone" }).fill("(11) 99999-0000");
@@ -157,7 +158,7 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
   });
 
   const orderId = await test.step("cria a ordem e confirma os relacionamentos", async () => {
-    await page.goto("/service-orders/new");
+    await gotoCompany(page, "/service-orders/new");
     await page.getByRole("textbox", { name: "Título *" }).fill(orderTitle);
     await page
       .getByRole("textbox", { name: "Descrição *" })
@@ -209,7 +210,7 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
   });
 
   await test.step("atribui o técnico pela página de detalhes", async () => {
-    await page.goto(`/service-orders/${orderId}`);
+    await gotoCompany(page, `/service-orders/${orderId}`);
     await page
       .getByLabel("Atribuir técnico")
       .selectOption({ label: technician.name });
@@ -251,7 +252,7 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
     await login(page, technician);
     await expect(page.getByRole("link", { name: "Usuários" })).toHaveCount(0);
 
-    await page.goto("/service-orders");
+    await gotoCompany(page, "/service-orders");
     await expect(page.getByText("Sua fila atribuída")).toBeVisible();
     await expect(page.getByRole("link", { name: new RegExp(orderTitle) })).toBeVisible();
     await expect(page.getByText(otherOrder.title, { exact: true })).toHaveCount(0);
@@ -259,6 +260,7 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
 
     const blockedNotes = await page.request.get(
       `${API_ORIGIN}/service-orders/${otherOrder.id}/notes`,
+      { headers: { "x-tenant-slug": "os-system" } },
     );
     expect(blockedNotes.status()).toBe(404);
   });
@@ -296,13 +298,13 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
 });
 
 test("rota interna sem sessão redireciona para o login", async ({ page }) => {
-  await page.goto("/users");
+  await gotoCompany(page, "/users");
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
 });
 
 test("login inválido apresenta erro visível", async ({ page, runId }) => {
-  await page.goto("/login");
+  await gotoCompany(page, "/login");
   await page
     .getByRole("textbox", { name: "E-mail *" })
     .fill(`inexistente-${runId}@example.test`);
@@ -314,7 +316,7 @@ test("login inválido apresenta erro visível", async ({ page, runId }) => {
 
 test("listagem vazia informa que não existem ordens", async ({ page, admin }) => {
   await login(page, admin);
-  await page.goto("/service-orders");
+  await gotoCompany(page, "/service-orders");
   await expect(
     page.getByRole("heading", { name: "Não há ordens de serviço cadastradas." }),
   ).toBeVisible();
@@ -343,7 +345,7 @@ test("listagem exibe e filtra ordens por status", async ({
   });
 
   await login(page, admin);
-  await page.goto("/service-orders");
+  await gotoCompany(page, "/service-orders");
   await expect(page.getByText(openOrder.title, { exact: true })).toBeVisible();
   await expect(page.getByText(completedOrder.title, { exact: true })).toBeVisible();
 
@@ -370,7 +372,7 @@ test("listagem pagina as ordens e preserva os filtros ativos", async ({
   )));
 
   await login(page, admin);
-  await page.goto("/service-orders");
+  await gotoCompany(page, "/service-orders");
   const search = page.getByRole("searchbox", { name: "Buscar ordens de serviço" });
   await search.fill(searchTerm);
   await page.getByLabel("Filtrar por status").selectOption("OPEN");
@@ -404,7 +406,7 @@ test("listagem pagina clientes e preserva a busca", async ({
   )));
 
   await login(page, admin);
-  await page.goto("/customers");
+  await gotoCompany(page, "/customers");
   const search = page.getByRole("searchbox", { name: "Buscar clientes" });
   await search.fill(searchTerm);
 
@@ -495,7 +497,7 @@ test("atendente não acessa a gestão administrativa de usuários", async ({
       usersEndpointRequested = true;
     }
   });
-  await page.goto("/users");
+  await gotoCompany(page, "/users");
   await expect(page.getByRole("heading", { name: "Acesso não permitido" })).toBeVisible();
   expect(usersEndpointRequested).toBe(false);
 });
@@ -515,7 +517,7 @@ test("técnico não acessa relatórios globais nem consulta o endpoint", async (
       reportEndpointRequested = true;
     }
   });
-  await page.goto("/reports");
+  await gotoCompany(page, "/reports");
   await expect(page.getByRole("heading", { name: "Acesso não permitido" })).toBeVisible();
   expect(reportEndpointRequested).toBe(false);
 });
