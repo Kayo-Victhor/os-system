@@ -166,7 +166,7 @@ export async function logoutController(req: AuthenticatedRequest, res: Response)
 export async function meController(req: AuthenticatedRequest, res: Response) {
   if (!req.userId) { res.status(401).json({ error: "Não autenticado" }); return; }
   const user = await prisma.user.findUnique({
-    where: { id: req.userId },
+    where: { id: req.userId, tenantId: requestTenant(req).id },
     select: { id: true, name: true, email: true, role: true, isPrimaryAdmin: true },
   });
   if (!user) {

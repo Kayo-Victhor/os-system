@@ -1,3 +1,4 @@
+import { requireTenantId } from "../lib/tenant-scope.js";
 import { prisma } from "../lib/prisma.js";
 import { normalizeEmail } from "../lib/email.js";
 import { verifyPassword } from "../lib/password.js";
@@ -81,9 +82,10 @@ function publicCustomerAccount(account: {
   };
 }
 
-async function loadPublicCustomerAccount(customerAccountId: string) {
+async function loadPublicCustomerAccount(customerAccountId: string, tenantId: string) {
+  requireTenantId(tenantId);
   return prisma.customerAccount.findUniqueOrThrow({
-    where: { id: customerAccountId },
+    where: { id: customerAccountId, tenantId, customer: { tenantId } },
     select: {
       id: true,
       email: true,
@@ -260,7 +262,7 @@ export async function refreshCustomerSession(
 
   if (!rotated) return null;
 
-  const account = await loadPublicCustomerAccount(rotated.customerAccountId);
+  const account = await loadPublicCustomerAccount(rotated.customerAccountId, tenant.id);
   return {
     accessToken: signCustomerAccessToken({
       sub: rotated.customerAccountId,
@@ -313,13 +315,14 @@ export async function revokeCustomerSession(credentials: {
   });
 }
 
-export async function getCustomerAccountProfile(customerAccountId: string) {
-  return loadPublicCustomerAccount(customerAccountId);
+export async function getCustomerAccountProfile(customerAccountId: string, tenantId: string) {
+  return loadPublicCustomerAccount(customerAccountId, tenantId);
 }
 
-export async function listCustomerServiceOrders(customerId: string) {
+export async function listCustomerServiceOrders(customerId: string, tenantId: string) {
+  requireTenantId(tenantId);
   return prisma.serviceOrder.findMany({
-    where: { customerId },
+    where: { customerId, tenantId },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -337,11 +340,14 @@ export async function listCustomerServiceOrders(customerId: string) {
 export async function getCustomerServiceOrder(
   customerId: string,
   serviceOrderId: string,
+  tenantId: string,
 ) {
+  requireTenantId(tenantId);
   return prisma.serviceOrder.findFirst({
     where: {
       id: serviceOrderId,
       customerId,
+      tenantId,
     },
     select: {
       id: true,
@@ -367,9 +373,11 @@ const CUSTOMER_VISIBLE_EVENT_TYPES = [
 export async function listCustomerServiceOrderEvents(
   customerId: string,
   serviceOrderId: string,
+  tenantId: string,
 ) {
+  requireTenantId(tenantId);
   const order = await prisma.serviceOrder.findFirst({
-    where: { id: serviceOrderId, customerId },
+    where: { id: serviceOrderId, customerId, tenantId },
     select: { id: true },
   });
   if (!order) return null;
@@ -377,6 +385,7 @@ export async function listCustomerServiceOrderEvents(
   const events = await prisma.serviceOrderEvent.findMany({
     where: {
       serviceOrderId,
+      serviceOrder: { tenantId },
       type: { in: [...CUSTOMER_VISIBLE_EVENT_TYPES] },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -393,7 +402,7 @@ export async function listCustomerServiceOrderEvents(
     .map((event) => event.newTechnicianId)
     .filter((id): id is string => Boolean(id)))];
   const technicians = await prisma.user.findMany({
-    where: { id: { in: technicianIds } },
+    where: { tenantId, id: { in: technicianIds } },
     select: { id: true, name: true },
   });
   const technicianNames = new Map(technicians.map((technician) => [technician.id, technician.name]));

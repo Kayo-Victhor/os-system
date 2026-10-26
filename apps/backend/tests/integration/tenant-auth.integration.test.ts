@@ -103,7 +103,7 @@ describe.each(["internal", "customer"] as const)("autenticação tenant-aware: %
     expect((await request(app).post(`${identity.base}/login`).set("x-tenant-slug", INITIAL_TENANT.slug)
       .send({ email: identity.email, password: FIXTURE_PASSWORD })).status).toBe(401);
     if (identity.customer) {
-      await testPrisma.customerAccount.update({ where: { id: identity.id }, data: { tenantId: identity.other.id } });
+      await expect(testPrisma.customerAccount.update({ where: { id: identity.id }, data: { tenantId: identity.other.id } })).rejects.toThrow();
       expect((await request(app).post(`${identity.base}/login`).set("x-tenant-slug", identity.other.slug)
         .send({ email: identity.email, password: FIXTURE_PASSWORD })).status).toBe(401);
     }
@@ -168,14 +168,14 @@ describe("resolução e validação do contexto", () => {
     await request(app).get("/auth/me").set("Cookie", auth.cookie).set("x-tenant-slug", INITIAL_TENANT.slug).expect(401);
   });
 
-  it("nega sessão e refresh se o Customer deixa de pertencer à empresa da conta", async () => {
+  it("o banco impede separar Customer e conta, preservando a sessão da empresa correta", async () => {
     const identity = await identities("customer");
     const auth = await session(identity.base, identity.email);
     if (!identity.customer) throw new Error("Cliente de teste ausente");
-    await testPrisma.customer.update({ where: { id: identity.customer.id }, data: { tenantId: identity.other.id } });
-    await request(app).get("/auth/customer/me").set("Cookie", auth.cookie).set("x-tenant-slug", INITIAL_TENANT.slug).expect(401);
+    await expect(testPrisma.customer.update({ where: { id: identity.customer.id }, data: { tenantId: identity.other.id } })).rejects.toThrow();
+    await request(app).get("/auth/customer/me").set("Cookie", auth.cookie).set("x-tenant-slug", INITIAL_TENANT.slug).expect(200);
     await request(app).post("/auth/customer/refresh").set("Cookie", auth.cookie)
-      .set("x-csrf-token", auth.csrf).set("x-tenant-slug", INITIAL_TENANT.slug).expect(401);
+      .set("x-csrf-token", auth.csrf).set("x-tenant-slug", INITIAL_TENANT.slug).expect(200);
   });
 
   it.each([undefined, "invalido", "00000000-0000-4000-8000-000000000099"])(

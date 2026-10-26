@@ -9,6 +9,7 @@ vi.mock("../src/lib/prisma.js", async () => {
 import app from "../src/app.js";
 import { prismaMock, resetPrismaMock } from "./helpers/prisma-mock.js";
 import { authAs } from "./helpers/auth.js";
+import { INITIAL_TENANT } from "../src/domain/tenant.js";
 
 beforeEach(() => {
   resetPrismaMock();
@@ -107,8 +108,8 @@ describe("POST /customers", () => {
 
     expect(res.status).toBe(201);
     expect(prismaMock.customer.create).toHaveBeenCalledWith({
-      data: validCustomer,
-      include: { customerAccount: { select: { status: true } } },
+      data: { ...validCustomer, tenantId: INITIAL_TENANT.id },
+      include: { customerAccount: { where: { tenantId: INITIAL_TENANT.id }, select: { status: true } } },
     });
   });
 });

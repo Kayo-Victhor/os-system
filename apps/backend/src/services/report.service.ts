@@ -1,3 +1,4 @@
+import { requireTenantId } from "../lib/tenant-scope.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type {
   ServiceOrderPriority,
@@ -80,9 +81,10 @@ export function resolveOperationalReportFilters(
   };
 }
 
-function currentOrderFilters(filters: ResolvedOperationalReportFilters) {
+function currentOrderFilters(filters: ResolvedOperationalReportFilters, tenantId: string) {
   return Prisma.sql`
-    WHERE so."createdAt" >= (
+    WHERE so."tenantId" = ${tenantId}
+    AND so."createdAt" >= (
       (CAST(${filters.startDate} AS date)::timestamp AT TIME ZONE ${REPORT_TIME_ZONE})
       AT TIME ZONE 'UTC'
     )
@@ -99,9 +101,10 @@ function currentOrderFilters(filters: ResolvedOperationalReportFilters) {
   `;
 }
 
-function completionFilters(filters: ResolvedOperationalReportFilters) {
+function completionFilters(filters: ResolvedOperationalReportFilters, tenantId: string) {
   return Prisma.sql`
-    WHERE event."type" = 'STATUS_CHANGED'::"ServiceOrderEventType"
+    WHERE so."tenantId" = ${tenantId}
+    AND event."type" = 'STATUS_CHANGED'::"ServiceOrderEventType"
     AND event."newStatus" = 'COMPLETED'::"ServiceOrderStatus"
     AND event."createdAt" >= (
       (CAST(${filters.startDate} AS date)::timestamp AT TIME ZONE ${REPORT_TIME_ZONE})
@@ -120,9 +123,10 @@ function completionFilters(filters: ResolvedOperationalReportFilters) {
   `;
 }
 
-export async function getOperationalReport(filters: ResolvedOperationalReportFilters) {
-  const currentFilters = currentOrderFilters(filters);
-  const completedFilters = completionFilters(filters);
+export async function getOperationalReport(filters: ResolvedOperationalReportFilters, tenantId: string) {
+  requireTenantId(tenantId);
+  const currentFilters = currentOrderFilters(filters, tenantId);
+  const completedFilters = completionFilters(filters, tenantId);
 
   const [statusRows, priorityRows, workloadRows, createdRows, completedRows, earliestCompletion] =
     await Promise.all([
@@ -146,6 +150,7 @@ export async function getOperationalReport(filters: ResolvedOperationalReportFil
           COUNT(*)::integer AS count
         FROM "ServiceOrder" so
         LEFT JOIN "User" technician ON technician."id" = so."technicianId"
+          AND technician."tenantId" = so."tenantId"
         ${currentFilters}
         AND so."status" IN ('OPEN', 'IN_PROGRESS', 'WAITING')
         GROUP BY so."technicianId", technician."name", so."status"
@@ -177,7 +182,11 @@ export async function getOperationalReport(filters: ResolvedOperationalReportFil
         ORDER BY date ASC
       `),
       prisma.serviceOrderEvent.findFirst({
-        where: { type: "STATUS_CHANGED", newStatus: "COMPLETED" },
+        where: {
+          type: "STATUS_CHANGED",
+          newStatus: "COMPLETED",
+          serviceOrder: { tenantId },
+        },
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: { createdAt: true },
       }),

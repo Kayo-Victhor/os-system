@@ -7,7 +7,11 @@ export interface KnownErrorResponse {
 
 interface PrismaKnownRequestErrorShape {
   code: string;
-  meta?: { target?: unknown };
+  meta?: {
+    target?: unknown;
+    code?: unknown;
+    driverAdapterError?: { cause?: { originalCode?: unknown } };
+  };
 }
 
 /**
@@ -51,6 +55,18 @@ export function mapPrismaError(error: unknown): KnownErrorResponse | null {
     return null;
   }
 
+  // adapter-pg 7.9.1 maps 40001 to P2034, but deadlock 40P01 is
+  // P2039 with a driver cause (raw statements can instead produce P2010).
+  // Never classify other generic database failures as safe retry conflicts.
+  const sqlState = error.code === "P2039"
+    ? error.meta?.driverAdapterError?.cause?.originalCode
+    : error.code === "P2010" ? error.meta?.code : undefined;
+  if (error.code === "P2034" || sqlState === "40P01" || sqlState === "40001") {
+    return {
+      status: 409,
+      body: { error: "A operação entrou em conflito com outra alteração. Tente novamente." },
+    };
+  }
   switch (error.code) {
     case "P2002": {
       const target = Array.isArray(error.meta?.target)

@@ -76,7 +76,7 @@ export async function listUsersController(
       ? (role as (typeof INTERNAL_USER_ROLES)[number])
       : undefined;
 
-    const users = await listUsers({ role: roleFilter });
+    const users = await listUsers({ role: roleFilter }, requestTenant(req).id);
 
     res.json(users);
   } catch (error) {
@@ -93,7 +93,7 @@ export async function getUserByIdController(
   res: Response
 ) {
   try {
-    const user = await getUserById(req.params.id);
+    const user = await getUserById(req.params.id, requestTenant(req).id);
 
     if (!user) {
       res.status(404).json({ error: "Usuário não encontrado" });
@@ -123,7 +123,7 @@ export async function updateUserController(
   }
 
   try {
-    const existing = await getUserById(req.params.id);
+    const existing = await getUserById(req.params.id, requestTenant(req).id);
 
     if (!existing) {
       res.status(404).json({ error: "Usuário não encontrado" });
@@ -144,7 +144,7 @@ export async function updateUserController(
       result.data.role &&
       result.data.role !== "ADMIN"
     ) {
-      const remainingAdmins = await countAdmins(existing.id);
+      const remainingAdmins = await countAdmins(existing.id, requestTenant(req).id);
 
       if (remainingAdmins === 0) {
         res.status(409).json({
@@ -155,7 +155,7 @@ export async function updateUserController(
       }
     }
 
-    const user = await updateUser(req.params.id, result.data);
+    const user = await updateUser(req.params.id, result.data, requestTenant(req).id);
 
     res.json(user);
   } catch (error) {
@@ -188,7 +188,7 @@ export async function deleteUserController(
       return;
     }
 
-    const existing = await getUserById(req.params.id);
+    const existing = await getUserById(req.params.id, requestTenant(req).id);
 
     if (!existing) {
       res.status(404).json({ error: "Usuário não encontrado" });
@@ -202,7 +202,7 @@ export async function deleteUserController(
     }
 
     if (existing.role === "ADMIN") {
-      const remainingAdmins = await countAdmins(existing.id);
+      const remainingAdmins = await countAdmins(existing.id, requestTenant(req).id);
 
       if (remainingAdmins === 0) {
         res.status(409).json({
@@ -213,7 +213,7 @@ export async function deleteUserController(
       }
     }
 
-    await deleteUser(req.params.id);
+    await deleteUser(req.params.id, requestTenant(req).id);
 
     res.status(204).send();
   } catch (error) {

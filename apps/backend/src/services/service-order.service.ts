@@ -1,3 +1,4 @@
+import { requireTenantId } from "../lib/tenant-scope.js";
 import { prisma } from "../lib/prisma.js";
 import type {
   CreateServiceOrderInput,
@@ -77,6 +78,7 @@ const TECHNICIAN_STATUS_TRANSITIONS = {
 export interface ServiceOrderActor {
   userId: string;
   role: UserRole;
+  tenantId: string;
 }
 
 export type ServiceOrderDomainErrorCode =
@@ -110,8 +112,23 @@ export class ServiceOrderDomainError extends Error {
   }
 }
 
-function technicianScope(actor?: ServiceOrderActor): Prisma.ServiceOrderWhereInput {
-  return actor?.role === "TECHNICIAN" ? { technicianId: actor.userId } : {};
+function technicianScope(actor: ServiceOrderActor): Prisma.ServiceOrderWhereInput {
+  requireTenantId(actor.tenantId);
+  return {
+    tenantId: actor.tenantId,
+    ...(actor.role === "TECHNICIAN" ? { technicianId: actor.userId } : {}),
+  };
+}
+
+export async function assertServiceOrderActor(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  tenantId: string,
+) {
+  requireTenantId(tenantId);
+  if (!await tx.user.count({ where: { id: userId, tenantId } })) {
+    throw new ServiceOrderDomainError("SERVICE_ORDER_NOT_FOUND");
+  }
 }
 
 export function canTransitionServiceOrderStatus(
@@ -132,10 +149,12 @@ export function canTransitionServiceOrderStatus(
 export async function createServiceOrder(
   data: CreateServiceOrderInput,
   createdById: string,
+  tenantId: string,
 ) {
   return prisma.$transaction(async (tx) => {
+    await assertServiceOrderActor(tx, createdById, tenantId);
     const customer = await tx.customer.findUnique({
-      where: { id: data.customerId },
+      where: { id: data.customerId, tenantId },
       select: { id: true },
     });
     if (!customer) throw new ServiceOrderDomainError("CUSTOMER_NOT_FOUND");
@@ -149,6 +168,7 @@ export async function createServiceOrder(
         priority: data.priority,
         customerId: customer.id,
         createdById,
+        tenantId,
         status: "OPEN",
         createdAt,
         resolutionSlaMinutes: resolutionSla.targetMinutes,
@@ -181,9 +201,10 @@ export interface ListServiceOrdersFilters {
 
 function serviceOrderQueueWhere(
   filters: ListServiceOrdersFilters,
-  actor?: ServiceOrderActor,
+  actor: ServiceOrderActor,
 ) {
-  const conditions: Prisma.Sql[] = [];
+  requireTenantId(actor.tenantId);
+  const conditions: Prisma.Sql[] = [Prisma.sql`service_order."tenantId" = ${actor.tenantId}`];
   const technicianId = actor?.role === "TECHNICIAN"
     ? actor.userId
     : filters.technicianId;
@@ -215,7 +236,7 @@ function serviceOrderQueueWhere(
 
 function serviceOrderQueueIdsQuery(
   filters: ListServiceOrdersFilters,
-  actor?: ServiceOrderActor,
+  actor: ServiceOrderActor,
 ) {
   const where = serviceOrderQueueWhere(filters, actor);
   const offset = (filters.page - 1) * filters.limit;
@@ -288,9 +309,11 @@ function serviceOrderQueueIdsQuery(
 
 export async function listServiceOrders(
   filters: ListServiceOrdersFilters,
-  actor?: ServiceOrderActor,
+  actor: ServiceOrderActor,
 ) {
+  requireTenantId(actor.tenantId);
   const where: Prisma.ServiceOrderWhereInput = {
+    tenantId: actor.tenantId,
     status: filters.status,
     priority: filters.priority,
     customerId: filters.customerId,
@@ -314,7 +337,7 @@ export async function listServiceOrders(
     );
     const records = orderedIds.length > 0
       ? await tx.serviceOrder.findMany({
-          where: { id: { in: orderedIds.map(({ id }) => id) } },
+          where: { tenantId: actor.tenantId, id: { in: orderedIds.map(({ id }) => id) } },
           select: serviceOrderRecordSelect,
         })
       : [];
@@ -341,7 +364,7 @@ export async function listServiceOrders(
 
 export async function getServiceOrderById(
   id: string,
-  actor?: ServiceOrderActor,
+  actor: ServiceOrderActor,
 ) {
   const order = await prisma.serviceOrder.findFirst({
     where: { id, ...technicianScope(actor) },
@@ -354,10 +377,12 @@ export async function updateServiceOrder(
   id: string,
   data: UpdateServiceOrderInput,
   actorId: string,
+  tenantId: string,
 ) {
   return prisma.$transaction(async (tx) => {
+    await assertServiceOrderActor(tx, actorId, tenantId);
     const current = await tx.serviceOrder.findUnique({
-      where: { id },
+      where: { id, tenantId },
       select: {
         id: true,
         title: true,
@@ -375,7 +400,7 @@ export async function updateServiceOrder(
       .filter((field) => data[field] !== current[field]);
     if (changedFields.length === 0) {
       const unchanged = await tx.serviceOrder.findUniqueOrThrow({
-        where: { id },
+        where: { id, tenantId },
         select: serviceOrderRecordSelect,
       });
       return withResolutionSla(unchanged);
@@ -393,6 +418,7 @@ export async function updateServiceOrder(
     const updateResult = await tx.serviceOrder.updateMany({
       where: {
         id,
+        tenantId,
         ...(priorityChanged
           ? {
               priority: current.priority,
@@ -415,7 +441,7 @@ export async function updateServiceOrder(
       throw new ServiceOrderDomainError("OPERATIONAL_CONFLICT");
     }
     const updated = await tx.serviceOrder.findUniqueOrThrow({
-      where: { id },
+      where: { id, tenantId },
       select: serviceOrderRecordSelect,
     });
     await tx.serviceOrderEvent.create({
@@ -432,13 +458,15 @@ export async function updateServiceOrder(
   });
 }
 
-export async function deleteServiceOrder(id: string) {
-  return prisma.serviceOrder.delete({ where: { id } });
+export async function deleteServiceOrder(id: string, tenantId: string) {
+  requireTenantId(tenantId);
+  return prisma.serviceOrder.delete({ where: { id, tenantId } });
 }
 
-export async function listAssignableTechnicians() {
+export async function listAssignableTechnicians(tenantId: string) {
+  requireTenantId(tenantId);
   return prisma.user.findMany({
-    where: { role: "TECHNICIAN" },
+    where: { role: "TECHNICIAN", tenantId },
     select: { id: true, name: true },
     orderBy: { name: "asc" },
   });
@@ -448,17 +476,19 @@ export async function assignTechnician(
   id: string,
   technicianId: string | null,
   actorId: string,
+  tenantId: string,
 ) {
   return prisma.$transaction(async (tx) => {
+    await assertServiceOrderActor(tx, actorId, tenantId);
     const order = await tx.serviceOrder.findUnique({
-      where: { id },
+      where: { id, tenantId },
       select: { id: true, technicianId: true },
     });
     if (!order) throw new ServiceOrderDomainError("SERVICE_ORDER_NOT_FOUND");
 
     if (technicianId) {
       const technician = await tx.user.findUnique({
-        where: { id: technicianId },
+        where: { id: technicianId, tenantId },
         select: { id: true, role: true },
       });
       if (!technician || technician.role !== "TECHNICIAN") {
@@ -468,14 +498,14 @@ export async function assignTechnician(
 
     if (order.technicianId === technicianId) {
       const unchanged = await tx.serviceOrder.findUniqueOrThrow({
-        where: { id },
+        where: { id, tenantId },
         select: serviceOrderRecordSelect,
       });
       return withResolutionSla(unchanged);
     }
 
     const updated = await tx.serviceOrder.updateMany({
-      where: { id, technicianId: order.technicianId },
+      where: { id, tenantId, technicianId: order.technicianId },
       data: { technicianId },
     });
     if (updated.count !== 1) {
@@ -496,7 +526,7 @@ export async function assignTechnician(
       },
     });
     const result = await tx.serviceOrder.findUniqueOrThrow({
-      where: { id },
+      where: { id, tenantId },
       select: serviceOrderRecordSelect,
     });
     return withResolutionSla(result);
@@ -509,6 +539,7 @@ export async function updateServiceOrderStatus(
   actor: ServiceOrderActor,
 ) {
   return prisma.$transaction(async (tx) => {
+    await assertServiceOrderActor(tx, actor.userId, actor.tenantId);
     const order = await tx.serviceOrder.findFirst({
       where: { id, ...technicianScope(actor) },
       select: { id: true, status: true },
@@ -540,7 +571,7 @@ export async function updateServiceOrderStatus(
         SET
           "status" = 'COMPLETED'::"ServiceOrderStatus",
           "updatedAt" = clock_timestamp()
-        WHERE "id" = ${id}
+        WHERE "id" = ${id} AND "tenantId" = ${actor.tenantId}
           AND "status" = CAST(${order.status} AS "ServiceOrderStatus")
           AND "completedAt" IS NULL
           ${technicianCondition}
@@ -567,7 +598,7 @@ export async function updateServiceOrderStatus(
       },
     });
     const result = await tx.serviceOrder.findUniqueOrThrow({
-      where: { id },
+      where: { id, tenantId: actor.tenantId },
       select: serviceOrderRecordSelect,
     });
     return withResolutionSla(result);
@@ -592,12 +623,12 @@ export async function listServiceOrderEvents(id: string, actor: ServiceOrderActo
   if (!order) throw new ServiceOrderDomainError("SERVICE_ORDER_NOT_FOUND");
 
   const events = await prisma.serviceOrderEvent.findMany({
-    where: { serviceOrderId: id },
+    where: { serviceOrderId: id, serviceOrder: { tenantId: actor.tenantId } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: internalEventSelect,
   });
   const technicians = await prisma.user.findMany({
-    where: { id: { in: technicianIdsFromEvents(events) } },
+    where: { tenantId: actor.tenantId, id: { in: technicianIdsFromEvents(events) } },
     select: { id: true, name: true },
   });
   const technicianNames = new Map(technicians.map((technician) => [technician.id, technician.name]));

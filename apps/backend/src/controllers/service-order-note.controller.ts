@@ -1,4 +1,6 @@
 import type { Request, Response } from "express";
+import { mapPrismaError } from "../lib/prisma-errors.js";
+import { requestTenant } from "../middlewares/tenant.middleware.js";
 
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.js";
 import { serviceOrderIdSchema } from "../schemas/service-order.schema.js";
@@ -29,12 +31,17 @@ function parseContext(
     return null;
   }
   return {
-    actor: { userId: req.userId, role: req.userRole },
+    actor: { userId: req.userId, role: req.userRole, tenantId: requestTenant(req).id },
     serviceOrderId: serviceOrderId.data,
   };
 }
 
 function respondToError(error: unknown, res: Response, fallback: string) {
+  const known = mapPrismaError(error);
+  if (known) {
+    res.status(known.status).json(known.body);
+    return;
+  }
   if (
     error instanceof ServiceOrderDomainError &&
     error.code === "SERVICE_ORDER_NOT_FOUND"

@@ -190,6 +190,7 @@ export async function createE2EServiceOrder(params: {
       title: params.title ?? `Ordem E2E ${params.runId}`,
       description: "Descrição criada para a suíte E2E local.",
       customerId: params.customerId,
+      tenantId: INITIAL_TENANT.id,
       createdById: params.createdById,
       technicianId: params.technicianId ?? null,
       status: params.status ?? "OPEN",

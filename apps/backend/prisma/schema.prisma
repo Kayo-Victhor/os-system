@@ -79,6 +79,8 @@ model User {
   tenant              Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, role])
+  // Composite keys support additional SQL tenant-integrity foreign keys.
+  @@unique([tenantId, id])
 }
 
 model Tenant {
@@ -142,6 +144,7 @@ model Customer {
   tenant          Tenant?          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, createdAt(sort: Desc)])
+  @@unique([tenantId, id])
 }
 
 // CustomerAccount is the customer authentication identity. It is independent
@@ -305,6 +308,8 @@ model ServiceOrder {
   @@index([customerId, createdAt(sort: Desc)])
   @@index([technicianId, createdAt(sort: Desc)])
   @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, technicianId])
+  @@index([tenantId, customerId])
 }
 
 model ServiceOrderEvent {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import {
   createFixtureCustomer,
   createFixtureUser,
@@ -33,6 +34,7 @@ async function createOrder(params: {
       createdById: params.createdById,
       technicianId: params.technicianId ?? null,
       createdAt: new Date(params.createdAt),
+      tenantId: INITIAL_TENANT.id,
     },
   });
 }

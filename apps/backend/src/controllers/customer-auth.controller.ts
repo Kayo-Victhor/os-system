@@ -150,7 +150,7 @@ export async function customerMeController(
     return;
   }
 
-  const customerAccount = await getCustomerAccountProfile(req.customerAccountId);
+  const customerAccount = await getCustomerAccountProfile(req.customerAccountId, requestTenant(req).id);
   res.json({ customerAccount });
 }
 
@@ -162,7 +162,7 @@ export async function customerServiceOrdersController(
     res.status(401).json({ error: "Não autenticado" });
     return;
   }
-  res.json(await listCustomerServiceOrders(req.customerId));
+  res.json(await listCustomerServiceOrders(req.customerId, requestTenant(req).id));
 }
 
 export async function customerServiceOrderController(
@@ -184,6 +184,7 @@ export async function customerServiceOrderController(
   const serviceOrder = await getCustomerServiceOrder(
     req.customerId,
     serviceOrderId.data,
+    requestTenant(req).id,
   );
   if (!serviceOrder) {
     res.status(404).json({ error: "Ordem de serviço não encontrada" });
@@ -206,7 +207,7 @@ export async function customerServiceOrderEventsController(
     res.status(404).json({ error: "Ordem de serviço não encontrada" });
     return;
   }
-  const events = await listCustomerServiceOrderEvents(req.customerId, serviceOrderId.data);
+  const events = await listCustomerServiceOrderEvents(req.customerId, serviceOrderId.data, requestTenant(req).id);
   if (!events) {
     res.status(404).json({ error: "Ordem de serviço não encontrada" });
     return;
