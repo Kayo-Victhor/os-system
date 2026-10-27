@@ -2,7 +2,7 @@ import { prisma } from "../../src/lib/prisma.js";
 import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 
 /**
- * Same check as tests/setup.ts, re-run immediately before the destructive
+ * Exact local disposable database check, re-run immediately before the destructive
  * operation rather than trusting that setup.ts already ran and wasn't
  * bypassed. Cheap, and this is exactly the kind of check worth being
  * paranoid about.
@@ -10,10 +10,15 @@ import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 export function assertTestDatabase() {
   const databaseUrl = process.env.DATABASE_URL ?? "";
 
-  if (!/test/i.test(databaseUrl)) {
+  let allowed = false;
+  try {
+    const url = new URL(databaseUrl);
+    allowed = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && url.pathname === "/os_system_test";
+  } catch { /* Never print invalid connection strings. */ }
+  if (!allowed) {
     throw new Error(
       "Recusando operação destrutiva: DATABASE_URL não aponta para um " +
-        "banco de testes. resetDatabase() foi chamado com uma configuração " +
+        "localhost/os_system_test. resetDatabase() foi chamado com uma configuração " +
         "que não parece segura — abortando antes de apagar qualquer dado.",
     );
   }

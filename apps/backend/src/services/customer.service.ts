@@ -1,5 +1,6 @@
 import { requireTenantId } from "../lib/tenant-scope.js";
 import { prisma } from "../lib/prisma.js";
+import { normalizeDocument } from "../lib/document.js";
 import type { CreateCustomerInput } from "../schemas/customer.schema.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
@@ -104,7 +105,7 @@ async function invalidateCustomerAccountSecurity(
 
 export async function createCustomer(data: CreateCustomerInput, tenantId: string) {
   return prisma.customer.create({
-    data: { ...data, tenantId },
+    data: { ...data, ...(data.document ? { document: normalizeDocument(data.document) } : {}), tenantId },
     include: customerWithAccount(tenantId),
   });
 }
@@ -198,7 +199,7 @@ export async function updateCustomer(
 ) {
   return prisma.customer.update({
     where: { id, tenantId },
-    data,
+    data: { ...data, ...(data.document ? { document: normalizeDocument(data.document) } : {}) },
     include: customerWithAccount(tenantId),
   });
 }

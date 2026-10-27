@@ -18,7 +18,7 @@ export async function createFixtureUser(
     email?: string;
     password?: string;
     isPrimaryAdmin?: boolean;
-    tenantId?: string | null;
+    tenantId?: string;
   } = {},
 ) {
   const password = overrides.password ?? FIXTURE_PASSWORD;
@@ -45,7 +45,7 @@ export async function createFixtureCustomer(
     phone: string;
     document: string;
     address: string;
-    tenantId: string | null;
+    tenantId: string;
   }> = {},
 ) {
   return testPrisma.customer.create({
@@ -68,7 +68,7 @@ export async function createFixtureServiceOrder(params: {
   description?: string;
   status?: "OPEN" | "IN_PROGRESS" | "WAITING" | "COMPLETED" | "CANCELLED";
   priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
-  tenantId?: string | null;
+  tenantId?: string;
 }) {
   return testPrisma.serviceOrder.create({
     data: {

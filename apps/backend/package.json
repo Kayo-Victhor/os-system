@@ -11,6 +11,8 @@
     "typecheck:prisma": "tsc --noEmit -p tsconfig.prisma.json",
     "seed": "tsx prisma/seed.ts",
     "tenant:provision": "tsx scripts/provision-tenant.ts",
+    "tenant:inventory": "node scripts/tenant-inventory.mjs",
+    "test:tenant-inventory": "node --test scripts/tenant-inventory.test.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:migrate": "node scripts/test-db-migrate.mjs"

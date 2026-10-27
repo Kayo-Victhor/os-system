@@ -49,7 +49,7 @@ test("cliente conclui cadastro público, confirma e restaura a sessão", async (
   expect((await registrationResponse).request().headers()["x-tenant-slug"]).toBe(INITIAL_TENANT.slug);
 
   await expect(page.getByRole("heading", { name: "Verifique seu e-mail" })).toBeVisible();
-  const pending = await database.pendingCustomerRegistration.findUniqueOrThrow({ where: { email } });
+  const pending = await database.pendingCustomerRegistration.findFirstOrThrow({ where: { tenantId: INITIAL_TENANT.id, email } });
   expect(pending.tenantId).toBe(INITIAL_TENANT.id);
   const confirmationEmail = await database.emailOutbox.findFirstOrThrow({ where: { recipient: email } });
   expect(confirmationEmail.tenantId).toBe(pending.tenantId);
@@ -62,7 +62,7 @@ test("cliente conclui cadastro público, confirma e restaura a sessão", async (
   await openCredentialLink(page, "/confirmar-cadastro", confirmationToken);
   await expect(page.getByRole("status")).toContainText("Cadastro confirmado com sucesso");
   expect(confirmationRequests).toBe(1);
-  await expect(database.customerAccount.findUnique({ where: { email }, include: { customer: true } })).resolves.toMatchObject({
+  await expect(database.customerAccount.findFirst({ where: { tenantId: INITIAL_TENANT.id, email }, include: { customer: true } })).resolves.toMatchObject({
     status: "ACTIVE",
     tenantId: pending.tenantId,
     customer: { tenantId: pending.tenantId },

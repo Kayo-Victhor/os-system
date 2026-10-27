@@ -18,7 +18,8 @@ ela durante a migration.
 
 ## Entidades com tenant próprio
 
-Os seguintes modelos possuem `tenantId` nullable durante a fase de expansão:
+Os seguintes modelos possuem `tenantId` e relação `Tenant` obrigatórios após a
+migration `20261027120000_remediate_orphans_require_tenant` (eram nullable na expansão):
 
 - `User`;
 - `Customer`;
@@ -80,8 +81,8 @@ e administrador são criados na mesma transação; uma falha não deixa dados
 parciais. Senhas e tokens não são escritos nos logs.
 
 Conflitos de identidade são comparados sem distinguir maiúsculas e minúsculas
-em `User` e `CustomerAccount`, usando o mesmo lock transacional por e-mail dos
-serviços existentes. A política permanece global durante esta fase.
+em `User` e `CustomerAccount`, usando o mesmo lock transacional por empresa e
+e-mail dos serviços existentes. Empresas diferentes podem reutilizar o e-mail.
 
 ## Autenticação por empresa (Bloco 2)
 
@@ -120,7 +121,7 @@ incluem tenant e slug para gerar links de recuperação com o contexto correto.
 Links antigos sem empresa não escolhem silenciosamente um tenant.
 
 Criação administrativa de usuários internos propaga o tenant resolvido. A
-unicidade de identidade continua global.
+unicidade de identidade é por empresa desde o Bloco 4.
 
 ### Cadastro público existente
 
@@ -141,8 +142,8 @@ cadastro/token. O lock compartilhado da empresa preserva o estado ativo até
 o término da transação. Falhas revertem as escritas, sem identidades parciais.
 A outbox não entrega confirmação com empresa ausente, suspensa ou divergente.
 
-Pedidos repetidos só atualizam um cadastro pendente da mesma empresa. Como a
-unicidade ainda é global, pedidos de outra empresa retornam a mesma mensagem
+Pedidos repetidos só atualizam um cadastro pendente da mesma empresa. Pedidos
+de outra empresa criam um cadastro independente e retornam a mesma mensagem
 genérica, sem transferir o cadastro nem rotacionar seu token. Registros
 históricos órfãos não são corrigidos automaticamente, não recebem reenvio e
 não podem ser confirmados. Seu tratamento explícito permanece pendente; não
@@ -214,9 +215,10 @@ uma instrução dentro da transação já abortada nem garantir sucesso silencio
 As FKs adicionais, triggers e o CHECK de ordem exigindo tenant são SQL
 deliberado, não inteiramente representados pelas relações nullable do Prisma.
 Não aceitar sua remoção automática em migrations futuras: revisar o SQL e
-manter os testes de integridade. A unicidade global de e-mail/documento não mudou.
+manter os testes de integridade. A unicidade de e-mail/documento foi posteriormente
+limitada por empresa no Bloco 4, sem remover estas proteções operacionais.
 
-### Órfãos e aplicação das migrations
+### Órfãos e aplicação das migrations — estado histórico até a migration 33
 
 Os seis campos permanecem nullable nesta expansão. O CHECK
 `ServiceOrder_requires_tenant_check` é `NOT VALID`: preserva ordens históricas
@@ -349,7 +351,7 @@ Para este conjunto de migrations/código, usar uma janela coordenada:
 6. Validar saúde/proxy sem credenciais, depois smoke autenticado por papel e
    tenant: criação (tenant persistido), atribuição, notas, eventos, portal e
    negação cruzada. Só reabrir após aprovação. Não habilitar novas empresas por
-   este bloco: unicidade global e remediação de órfãos seguem pendentes.
+   esta etapa isolada: remediação real de órfãos e validação operacional seguem pendentes.
 
 Se for necessário evitar a janela, exige outro plano expand/contract revisado:
 publicar primeiro um backend compatível que preencha tenantId em todas as escritas,
@@ -358,19 +360,248 @@ Esse artefato intermediário não foi preparado/validado aqui. Rollback de códi
 precisa manter um escritor compatível com o schema; migrations não têm reversão
 automática. Nenhuma destas etapas remotas foi executada ou certificada.
 
+## Unicidade e quarentena explícita (Bloco 4)
+
+### Inventário e política
+
+`20261026150000_scope_identity_uniqueness` substitui somente quatro índices:
+
+| Restrição anterior | Regra atual no PostgreSQL |
+| --- | --- |
+| `User_email_key` | Único `(tenantId, lower(email))` |
+| `CustomerAccount_email_key` | Único `(tenantId, lower(email))` |
+| `PendingCustomerRegistration_email_key` | Único `(tenantId, lower(email))` |
+| `Customer_document_key` | Único `(tenantId, upper(regexp_replace(document, '[^a-zA-Z0-9]', '', 'g')))` |
+
+E-mails novos passam por `trim().toLowerCase()`. O índice rejeita diferenças de
+caixa mesmo em escrita SQL direta; CHECKs rejeitam espaços externos comuns.
+As consultas de identidade são case-insensitive e sempre incluem a empresa.
+O helper `identityEmailFilter` escapa `_`, `%` e barra invertida: o `ILIKE` do
+Prisma não pode interpretar o endereço como padrão SQL e selecionar outra conta.
+O documento novo é canônico: somente letras ASCII/números, letras maiúsculas,
+sem pontuação. Essa é uma regra de identificação, não validação de CPF/CNPJ.
+O índice normaliza também valores históricos, que não são reescritos. A consulta
+de conflito de documento usa exatamente a mesma expressão, evitando que um
+legado formatado seja ignorado na confirmação. E-mail de contato em `Customer`
+não ganhou unicidade e não reserva uma identidade de login.
+
+Permanecem globais os UUIDs, slug da empresa, hashes de tokens, deduplicationKey
+da outbox e relações um-para-um por ID (por exemplo, `customerId` da conta).
+O índice parcial do administrador principal, as FKs e triggers operacionais
+dos blocos anteriores permanecem intactos. Não há alias de unicidade global
+de e-mail/documento coexistindo com os novos índices.
+
+Índices de expressão e CHECKs são SQL versionado, não `@@unique` Prisma.
+Não voltar a usar `findUnique({email})` nem recolocar `@unique` nesses campos.
+Gerar SQL futuro com revisão manual: preservar esses quatro índices, as FKs
+compostas, CHECKs e triggers, mesmo que o Prisma não os represente integralmente.
+
+A inspeção somente de leitura do diff banco→schema com Prisma 7.9.1 confirmou
+que ele propõe remover `CustomerAccount_tenant_customer_fkey` e as três FKs
+`ServiceOrder_tenant_creator_fkey`, `ServiceOrder_tenant_customer_fkey` e
+`ServiceOrder_tenant_technician_fkey`. **Esse SQL não foi aplicado e não deve
+ser aceito automaticamente**. Os índices de expressão não foram propostos para
+remoção nessa inspeção. A aplicação do histórico SQL versionado preservou todas
+as proteções; o schema Prisma isoladamente não as reproduz integralmente.
+
+### Concorrência, cadastro e recuperação
+
+O advisory lock compartilhado usa `JSON.stringify([tenantId, emailNormalizado])`.
+Criação/edição interna, bootstrap e confirmação compartilham a mesma chave
+na mesma empresa. O lock de uma empresa não reserva o e-mail em outra.
+Conflito entre `User` e `CustomerAccount` da mesma empresa continua proibido
+nos serviços transacionais; índices isolados não substituem esse lock.
+SQL privilegiado que ignore esses serviços ainda pode violar essa regra
+entre tabelas: não há trigger de reserva de identidade entre tabelas.
+
+Preserva-se a política anterior: um pending não verificado **não reserva**
+e-mail contra criação administrativa interna (evita bloquear equipe com
+cadastro público não confirmado). Se a criação interna vencer, a confirmação
+é recusada, sem criar Customer parcial. Pedidos concorrentes do mesmo cadastro
+rotacionam uma única linha/token dentro da empresa; o índice recusa duas linhas
+mesmo com diferença de caixa. Não existe adoção de pending órfão: uma solicitação
+nova cria outra linha, com outro token e a empresa explícita, preservando o órfão.
+
+Login interno/portal e recuperação escolhem exclusivamente a empresa resolvida.
+As respostas públicas continuam genéricas. A outbox usa IDs globais dos tokens,
+revalida empresa/slug ativo, destinatário e cadeia da identidade antes de enviar;
+eventos sem contexto ou inconsistentes são marcados inválidos, não reenviados
+por inferência. Nenhum mecanismo de JWT, cookie, HMAC, CSRF ou proxy foi trocado.
+
+### Inventário reproduzível, somente de leitura
+
+Da raiz do monorepo:
+
+```bash
+pnpm --filter backend tenant:inventory --test
+pnpm --filter backend tenant:inventory --development
+pnpm --filter backend test:tenant-inventory
+```
+
+O comando exige o modo explícito, lê a configuração correspondente e só aceita
+loopback com o nome exato `os_system_test` ou `os_system`. Usa transação read-only,
+mostra contagens/metadados, nunca e-mails, documentos, tokens ou URLs credenciadas.
+Também conta filhos de pais órfãos. Schema antigo é reportado `PRE_FOUNDATION`,
+não tratado como se tivesse tenant. Não é ferramenta de reparação ou exclusão.
+
+Inventário local anterior à alteração em 26/10/2026: `os_system_test` tinha
+zero registros nas seis tabelas e zero filhos órfãos. O desenvolvimento local
+estava **anterior à fundação**, sem as colunas tenant: User=3, Customer=2,
+CustomerAccount=1, ServiceOrder=2, PendingCustomerRegistration=0, EmailOutbox=3.
+Não se pode classificar esses dados como órfãos pelo schema novo ainda não
+aplicado. Nenhuma migration/limpeza foi executada nessa base.
+
+### Estratégia de remediação anterior — substituída pela migration 34
+
+Até a migration 33, os seis `tenantId` permaneciam nullable deliberadamente. Essa
+política de quarentena foi substituída pela política explícita abaixo. O inventário
+anterior não atesta
+origem empresarial de dados reais nem converte ausência de evidência em vínculo.
+User/Customer/conta/pending continuam em quarentena pelos filtros e autenticação;
+outbox órfã não entrega links. SO mantém seu CHECK já existente contra novas
+escritas nulas. Não adicionar `NOT NULL` enquanto todos os seis inventários,
+cadeias filhas e processos escritores não tiverem remediação validada.
+
+Para dados reais, o procedimento por registro continua: comprovar propriedade
+de toda a cadeia por evidência externa, aprovar um reparo transacional explícito
+ou manter em quarentena. Não associar automaticamente a `OS System`, não usar
+apenas e-mail/documento como prova. Sem evidência, o registro não volta ao uso.
+Uma futura migration `NOT NULL` deve ter preflight que recuse qualquer órfão
+remanescente antes do DDL; esta migration não muda nulabilidade.
+
+Não foi necessária limpeza de dados preexistentes: a base de teste estava vazia.
+A base descartável `os_system_test` foi reconstruída explicitamente durante a
+validação, depois do ajuste da nova migration para uma instrução `DO` atômica,
+evitando alterar checksums manualmente. Só fixtures e histórico de teste foram
+descartados; configuração local exata foi validada antes do reset. Nenhuma
+migration histórica foi editada. Desenvolvimento e produção não foram alvos.
+As suites descartam suas próprias fixtures pelo reset protegido, agora limitado
+a loopback e **exatamente** `os_system_test` (substring `test` não basta).
+Os testes de upgrade criam/removem apenas suas bases aleatórias
+`os_system_upgrade_test_<uuid>` com verificação de dono e ausência de sessões.
+A migration 34 agora contém exclusão explícita de órfãos; ela não foi executada
+em desenvolvimento nem em produção nesta validação.
+
+### Upgrade e rollout
+
+A nova migration é transacional, bloqueia escritores durante o preflight/DDL e
+aborta com `Identity preflight:` em colisões case-insensitive, colisões
+User/CustomerAccount ou documentos canonicamente duplicados na mesma empresa.
+Também recusa espaços externos de e-mail e documento canonicamente vazio.
+Não imprime valores conflitantes. Não normaliza nem apaga linhas.
+Duplicatas entre empresas passam; duplicatas dentro da empresa exigem remediação
+explícita antes de repetir. Se houver falha, revisar a mensagem segura da CLI e
+o estado real antes de resolver o registro Prisma; não declarar aplicada uma
+migration abortada. Preflight e DDL ficam em uma única instrução `DO` atômica:
+não se deixa uma transação explicitamente abortada na conexão do runner, o que
+poderia mascarar o diagnóstico original ao registrar a falha.
+
+Usar a mesma janela coordenada do Bloco 3, incluindo esta quarta migration e o
+backend que não usa chaves globais de e-mail. Escritores antigos com locks
+globais/consultas globais não podem coexistir depois da mudança. Não reverter
+somente código para uma versão que escolha identidade por e-mail global.
+Não há rollback automático do banco: voltar à unicidade global poderia falhar
+depois de reutilização legítima entre empresas. Plano reverso exige análise
+de dados e aprovação específicos; nada disso foi executado remotamente aqui.
+
+`tenant-identity-upgrade.integration.test.ts` aplica o histórico real numa base
+vazia e faz upgrade das 32 migrations anteriores: preserva órfãos, verifica as
+proteções operacionais e testa falha atômica de preflight de e-mail, documento e
+identidade cruzada. Os testes de isolamento e de concorrência do Bloco 3 permanecem.
+
+Validação anterior à remediação em 27/10/2026: backend 563/563, frontend 25/25, Chromium 26/26,
+inventário 3/3 e testes novos focados 22/22; validate/generate, typechecks, builds
+e lint disponíveis aprovados. Histórico de teste com 33 migrations aplicadas,
+sem falhas pendentes ou divergências de checksum. Nenhuma base/diretório
+temporário de upgrade ficou pendente. Isso não certifica dados ou capacidade
+de produção nem substitui a janela de rollout e a remediação reais.
+
+## Remediação definitiva e tenant obrigatório — migration 34
+
+`20261027120000_remediate_orphans_require_tenant` substitui a quarentena pela
+eliminação aprovada de dados sem vínculo empresarial seguro. Não adota registros
+na empresa inicial, não apaga `Tenant` e não introduz tenant padrão.
+
+### Classificação e atomicidade
+
+- User, Customer e cadastro pendente: inválidos se o tenant for nulo ou inexistente.
+- CustomerAccount: também inválida se seu Customer não existir ou pertencer a outra empresa.
+- ServiceOrder: também inválida se Customer ou criador obrigatório estiver ausente
+  ou fora da empresa. Uma atribuição opcional inválida é apenas removida, mantendo
+  a ordem, timestamps e SLA; não se inventa evento de negócio.
+- Notas/eventos: removidos se dependerem de ordem inválida ou de autor/ator não
+  nulo ausente ou de outra empresa. Snapshot de técnico excluído continua válido;
+  snapshot que referencia técnico ainda existente de outra empresa não é válido.
+- Outbox: removida se seu tenant for inválido ou se o token relacionado ainda
+  existente depender de identidade inválida/outra empresa. Ausência do token
+  isoladamente não torna inválido um envio histórico: consumo e retenção removem tokens.
+- Sessões, refresh tokens, tokens de recuperação e confirmação de identidades
+  removidas são excluídos explicitamente, incluindo filhos cujo pai já não exista.
+
+A ordem de remoção considera histórico, ordens, outbox, sessões/tokens, contas,
+cadastros pendentes, clientes e usuários. Não depende de cascades para classificar
+o conjunto removido. Colisão ambígua de e-mail entre User e CustomerAccount válidos
+na mesma empresa aborta com diagnóstico sem expor o e-mail. Tipo de outbox
+desconhecido também aborta, em vez de adivinhar sua dependência.
+
+Uma única instrução `DO` mantém limpeza, verificações e DDL atômicos. Locks
+`ACCESS EXCLUSIVE` nas tabelas envolvidas exigem janela de manutenção e suspensão
+de escritores/workers. Falha em qualquer etapa reverte inclusive exclusões já
+executadas. Ao final, os seis `tenantId` recebem `NOT NULL`, as relações Prisma
+passam a obrigatórias e o CHECK e as quatro FKs compostas existentes são validados.
+Índices de unicidade, triggers e constraints anteriores são mantidos.
+
+### Evidências e rollout
+
+`tenant-remediation.integration.test.ts` executa quatro cenários em PostgreSQL
+local descartável: histórico completo vazio, limpeza com preservação exata,
+ambiguidade e falha tardia com rollback. O upgrade parte das 29 migrations reais,
+insere dados legados e aplica 30–33 antes da remediação. Para testar corrupção que
+as proteções anteriores já impedem, somente essas bases descartáveis recebem
+referências inconsistentes com FKs recriadas `NOT VALID` e guards temporariamente
+desativados/reabilitados **antes** da migration. A migration real não desativa guard algum.
+
+Snapshots comparam integralmente dados válidos de duas empresas, relações,
+sessões/tokens, histórico, timestamps e SLA; a única mudança permitida numa ordem
+válida é limpar técnico opcional inválido. Os cenários de falha exigem snapshot
+idêntico e nulabilidade original preservada. Os cenários bem-sucedidos verificam
+os seis `NOT NULL`, rejeição de novas escritas nulas/cruzadas, índices e constraints.
+
+O inventário inicial de `os_system_test` nesta etapa tinha um User válido, zero
+registros nas outras cinco entidades e zero órfãos/dependentes órfãos. Somente
+essa base de teste e bases temporárias protegidas receberam a migration. A base
+de desenvolvimento não recebeu DDL/limpeza; produção não foi acessada.
+
+Validação final em 27/10/2026: remediação 4/4, conjunto focado 101/101,
+backend 567/567, frontend 25/25, Chromium 26/26 e inventário 3/3. Prisma
+validate/generate, builds de backend/frontend, typechecks de backend/Prisma,
+scripts/testes selecionados e E2E, lint disponível (frontend) e revisão de
+whitespace passaram. A primeira execução completa identificou fixtures de
+retenção sem tenant; foram corrigidas e a suíte completa repetida com sucesso.
+As 34 migrations estão aplicadas em `os_system_test`, sem falha pendente ou
+checksum divergente. Nenhuma base/diretório temporário de upgrade restou.
+Após a limpeza normal das fixtures E2E, as seis tabelas estavam vazias, com
+zero órfãos e zero dependentes órfãos; isso não é evidência de inventário de
+produção. A preservação de dados válidos é demonstrada pelos snapshots dos
+upgrades descartáveis, não pela base que as suítes limpam entre testes.
+
+Antes de rollout real: inventário de todas as cadeias, aprovação do conjunto de
+exclusão, backup verificável e plano de recuperação, janela coordenada e análise
+de colisões que possam abortar o preflight. A exclusão é irreversível sem backup;
+rollback de código não recupera dados. Não executar SQL gerado automaticamente
+que remova FKs compostas mantidas manualmente e não inteiramente representadas
+no schema Prisma. Esta validação local não certifica prontidão multiempresa.
+
 ## Limitações deliberadas
 
 Esta fundação ainda não torna múltiplas empresas seguras para operação real:
 
-- a identificação e remediação de órfãos históricos em ambientes reais ainda
-  precisam de validação operacional; não há `NOT NULL` universal;
-- e-mails de `User`, `CustomerAccount` e cadastros pendentes continuam com as
-  restrições globais atuais;
-- `Customer.document` continua globalmente único;
-- registros históricos órfãos continuam exigindo tratamento explícito;
+- a política de exclusão e o rollout em ambientes reais ainda exigem inventário,
+  backup e aprovação operacional; os seis `NOT NULL` foram validados localmente;
+- colisões ambíguas exigem resolução explícita antes da migration;
 - não há RLS tenant-aware. O RLS e a revogação de grants de `Tenant` servem
   apenas como defesa contra acesso direto pela Data API.
 
-Até que unicidade de identidade e órfãos tenham tratamento validado, o comando
+Até que órfãos e rollout real tenham tratamento validado, o comando
 de provisionamento deve ser tratado como preparação administrativa, não como
 certificação de prontidão para ativar múltiplas empresas em produção.

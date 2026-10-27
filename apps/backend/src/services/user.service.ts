@@ -2,6 +2,7 @@ import { requireTenantId } from "../lib/tenant-scope.js";
 import { prisma } from "../lib/prisma.js";
 import { hashPassword } from "../lib/password.js";
 import { lockIdentityEmail } from "../lib/identity-email.js";
+import { identityEmailFilter } from "../lib/email.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CreateUserInput, UpdateUserInput } from "../schemas/user.schema.js";
 
@@ -18,18 +19,20 @@ export class IdentityEmailConflictError extends Error {
 async function assertIdentityEmailAvailable(
   tx: Prisma.TransactionClient,
   email: string,
+  tenantId: string,
   excludingUserId?: string,
 ) {
   const [user, customerAccount] = await Promise.all([
     tx.user.findFirst({
       where: {
-        email: { equals: email, mode: "insensitive" },
+        tenantId,
+        email: identityEmailFilter(email),
         ...(excludingUserId ? { id: { not: excludingUserId } } : {}),
       },
       select: { id: true },
     }),
     tx.customerAccount.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: { tenantId, email: identityEmailFilter(email) },
       select: { id: true },
     }),
   ]);
@@ -41,8 +44,8 @@ export async function createUser(data: CreateUserInput, tenantId: string) {
   requireTenantId(tenantId);
   const passwordHash = await hashPassword(data.password);
   return prisma.$transaction(async (tx) => {
-    const email = await lockIdentityEmail(tx, data.email);
-    await assertIdentityEmailAvailable(tx, email);
+    const email = await lockIdentityEmail(tx, data.email, tenantId);
+    await assertIdentityEmailAvailable(tx, email, tenantId);
 
     return tx.user.create({
       data: {
@@ -125,8 +128,8 @@ export async function updateUser(id: string, data: UpdateUserInput, tenantId: st
   }
 
   return prisma.$transaction(async (tx) => {
-    const email = await lockIdentityEmail(tx, requestedEmail);
-    await assertIdentityEmailAvailable(tx, email, id);
+    const email = await lockIdentityEmail(tx, requestedEmail, tenantId);
+    await assertIdentityEmailAvailable(tx, email, tenantId, id);
 
     return tx.user.update({
       where: { id, tenantId },

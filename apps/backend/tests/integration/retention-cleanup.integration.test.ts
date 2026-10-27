@@ -63,6 +63,7 @@ describe("limpeza automática por retenção", () => {
 
     const activePending = await testPrisma.pendingCustomerRegistration.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         name: "Cadastro ativo",
         email: "cadastro.ativo@example.com",
         passwordHash: "hash-ativo",
@@ -75,6 +76,7 @@ describe("limpeza automática por retenção", () => {
     const activePendingStaleToken =
       await testPrisma.pendingCustomerRegistration.create({
         data: {
+          tenantId: INITIAL_TENANT.id,
           name: "Token expirado",
           email: "token.expirado@example.com",
           passwordHash: "hash-token-expirado",
@@ -86,6 +88,7 @@ describe("limpeza automática por retenção", () => {
       });
     await testPrisma.pendingCustomerRegistration.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         name: "Cadastro expirado",
         email: "cadastro.expirado@example.com",
         passwordHash: "hash-expirado",
@@ -210,6 +213,7 @@ describe("limpeza automática por retenção", () => {
     });
     const outbox = await testPrisma.emailOutbox.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         type: "INTERNAL_PASSWORD_RESET",
         recipient: "outbox.preservada@example.com",
         payload: {},
@@ -359,7 +363,7 @@ describe("limpeza automática por retenção", () => {
       confirmCustomerRegistration(confirmationPayload.token, INITIAL_TENANT),
     ]);
     expect(confirmation).toBe("CONFIRMED");
-    expect(await testPrisma.customerAccount.findUnique({
+    expect(await testPrisma.customerAccount.findFirst({
       where: { email: confirmEmail },
     })).not.toBeNull();
 

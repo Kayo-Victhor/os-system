@@ -25,7 +25,10 @@ try {
     .set("x-tenant-slug", "os-system").set("Cookie", session.cookie).expect(200);
   assert.deepEqual(response.body.items, []);
   assert.equal(response.body.pagination.total, 0);
-  assert.equal((await prisma.serviceOrder.findUniqueOrThrow({ where: { id: orderId } })).tenantId, null);
+  // This probe intentionally targets the historical nullable schema. Do not
+  // deserialize a legacy NULL through the current required-field Prisma type.
+  const [legacy] = await prisma.$queryRaw<Array<{ tenantId: string | null }>>`SELECT "tenantId" FROM "ServiceOrder" WHERE id=${orderId}`;
+  assert.equal(legacy?.tenantId, null);
 } finally {
   await prisma.$disconnect();
 }

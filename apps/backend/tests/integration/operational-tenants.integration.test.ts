@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import request from "supertest";
 import app from "../../src/app.js";
@@ -90,11 +91,13 @@ describe("operações isoladas por empresa", () => {
     expect(await testPrisma.serviceOrderEvent.count()).toBe(eventsBefore);
   });
 
-  it("mantém unicidade global de identidade/documento sem revelar dados de B", async () => {
-    await call("post", "/users").send({ name: "Duplicado", email: b.admin.email, password: "senha-segura123", role: "ADMIN" }).expect(409);
-    await call("post", "/customers").send({ name: "Duplicado", document: b.customer.document }).expect(409);
-    expect(await testPrisma.user.count()).toBe(6);
-    expect(await testPrisma.customer.count()).toBe(2);
+  it("permite repetir identidade/documento entre empresas sem alterar dados de B", async () => {
+    await call("post", "/users").send({ name: "Duplicado", email: b.admin.email, password: "senha-segura123", role: "ADMIN" }).expect(201);
+    await call("post", "/customers").send({ name: "Duplicado", document: b.customer.document }).expect(201);
+    expect(await testPrisma.user.count()).toBe(7);
+    expect(await testPrisma.customer.count()).toBe(3);
+    expect(await testPrisma.user.findUnique({ where: { id: b.admin.id } })).toEqual(b.admin);
+    expect(await testPrisma.customer.findUnique({ where: { id: b.customer.id } })).toEqual(b.customer);
   });
 
   it("não conta administrador de B para permitir rebaixar o último administrador de A", async () => {
@@ -196,31 +199,33 @@ describe("operações isoladas por empresa", () => {
     await portal(`/service-orders/${a.order.id}/notes`).expect(404);
   });
 
-  it("órfãos de identidade e cliente não são adotados ou alterados pelo tenant", async () => {
-    const orphan = await createFixtureCustomer({ tenantId: null });
-    const orphanUser = (await createFixtureUser("ATTENDANT", { tenantId: null })).user;
-    for (const [resource, id] of [["customers", orphan.id], ["users", orphanUser.id]]) {
+  it("o banco recusa novas identidades/clientes órfãos e IDs recusados não podem ser adotados", async () => {
+    const customerId = randomUUID(), userId = randomUUID();
+    await expect(testPrisma.$executeRaw`INSERT INTO "Customer" (id,name,"updatedAt") VALUES (${customerId},'Órfão',now())`).rejects.toThrow();
+    await expect(testPrisma.$executeRaw`INSERT INTO "User" (id,name,email,password,"updatedAt") VALUES (${userId},'Órfão','orphan@example.test','test-hash',now())`).rejects.toThrow();
+    for (const [resource, id] of [["customers", customerId], ["users", userId]]) {
       await call("get", `/${resource}/${id}`).expect(404);
       await call("patch", `/${resource}/${id}`).send({ name: "Adoção indevida" }).expect(404);
       await call("delete", `/${resource}/${id}`).expect(404);
     }
     const list = await call("get", "/customers").expect(200);
     expect(list.body.pagination.total).toBe(1);
-    expect((await testPrisma.customer.findUniqueOrThrow({ where: { id: orphan.id } })).tenantId).toBeNull();
+    expect(await testPrisma.customer.findUnique({ where: { id: customerId } })).toBeNull();
+    expect(await testPrisma.user.findUnique({ where: { id: userId } })).toBeNull();
   });
 
-  it("quarentena de conta órfã impede vazamento e exclusão indireta por cascade", async () => {
+  it("conta órfã é recusada sem invalidar o cliente válido", async () => {
     const customer = await createFixtureCustomer({ tenantId: a.tenant.id });
-    const account = await testPrisma.customerAccount.create({ data: { customerId: customer.id, tenantId: null, email: "conta-orfa@example.test", passwordHash: "hash" } });
+    const accountId = randomUUID();
+    await expect(testPrisma.$executeRaw`INSERT INTO "CustomerAccount" (id,"customerId",email,"passwordHash","updatedAt") VALUES (${accountId},${customer.id},'conta-orfa@example.test','test-hash',now())`).rejects.toThrow();
     const detail = await call("get", `/customers/${customer.id}`).expect(200);
     expect(detail.body.customerAccount).toBeNull();
-    await call("delete", `/customers/${customer.id}`).expect(404);
-    await call("post", `/customers/${customer.id}/anonymize`).send({}).expect(404);
-    expect(await testPrisma.customerAccount.findUnique({ where: { id: account.id } })).toEqual(account);
+    expect(await testPrisma.customerAccount.findUnique({ where: { id: accountId } })).toBeNull();
     expect(await testPrisma.customer.findUnique({ where: { id: customer.id } })).toEqual(customer);
+    await call("delete", `/customers/${customer.id}`).expect(204);
   });
 
-  it("revalida conta após espera por lock e não exclui órfão criado concorrentemente", async () => {
+  it("lifecycle espera o lock e trata a conta válida suspensa concorrentemente", async () => {
     const customer = await createFixtureCustomer({ tenantId: a.tenant.id });
     const account = await testPrisma.customerAccount.create({ data: { customerId: customer.id, tenantId: a.tenant.id, email: "conta-concorrente@example.test", passwordHash: "hash" } });
     let markLocked!: () => void;
@@ -228,7 +233,7 @@ describe("operações isoladas por empresa", () => {
     const locked = new Promise<void>(resolve => { markLocked = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
     const update = testPrisma.$transaction(async tx => {
-      await tx.customerAccount.update({ where: { id: account.id }, data: { tenantId: null } });
+      await tx.customerAccount.update({ where: { id: account.id }, data: { status: "SUSPENDED" } });
       markLocked();
       await released;
     }, { timeout: 10_000 });
@@ -251,9 +256,9 @@ describe("operações isoladas por empresa", () => {
       }
       expect(observed).toBe(true);
       release(); await update;
-      expect((await deletion).status).toBe(404);
-      expect(await testPrisma.customer.findUnique({ where: { id: customer.id } })).toEqual(customer);
-      expect((await testPrisma.customerAccount.findUniqueOrThrow({ where: { id: account.id } })).tenantId).toBeNull();
+      expect((await deletion).status).toBe(204);
+      expect(await testPrisma.customer.findUnique({ where: { id: customer.id } })).toBeNull();
+      expect(await testPrisma.customerAccount.findUnique({ where: { id: account.id } })).toBeNull();
     } finally {
       release(); await update; await deletion;
     }

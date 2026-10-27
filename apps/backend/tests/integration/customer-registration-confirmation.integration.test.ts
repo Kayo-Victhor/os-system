@@ -51,7 +51,7 @@ function confirm(token: string) {
 describe("POST /auth/customer/register/confirm", () => {
   it("cria Customer e CustomerAccount ativos em uma única confirmação", async () => {
     const token = await createPending();
-    const pending = await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({
+    const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow({
       where: { email: registration.email },
     });
     const before = {
@@ -69,7 +69,7 @@ describe("POST /auth/customer/register/confirm", () => {
     expect(JSON.stringify(response.body)).not.toContain(token);
     expect(JSON.stringify(response.body)).not.toContain(pending.passwordHash);
 
-    const account = await testPrisma.customerAccount.findUniqueOrThrow({
+    const account = await testPrisma.customerAccount.findFirstOrThrow({
       where: { email: registration.email },
       include: { customer: true },
     });
@@ -210,7 +210,7 @@ describe("POST /auth/customer/register/confirm", () => {
     });
 
     expect((await confirm(token)).status).toBe(200);
-    const account = await testPrisma.customerAccount.findUniqueOrThrow({
+    const account = await testPrisma.customerAccount.findFirstOrThrow({
       where: { email: registration.email },
     });
     expect(account.customerId).not.toBe(existing.id);

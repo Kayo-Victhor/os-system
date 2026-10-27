@@ -1,6 +1,6 @@
 import { requireTenantId } from "../lib/tenant-scope.js";
 import { prisma } from "../lib/prisma.js";
-import { normalizeEmail } from "../lib/email.js";
+import { identityEmailFilter } from "../lib/email.js";
 import { verifyPassword } from "../lib/password.js";
 import {
   CUSTOMER_SESSION_TTL_SECONDS,
@@ -107,8 +107,9 @@ export async function loginCustomerAccount(
   data: CustomerLoginInput,
   tenant: TenantContext,
 ): Promise<CustomerSessionResult | null> {
-  const account = await prisma.customerAccount.findUnique({
-    where: { email: normalizeEmail(data.email), tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
+  requireTenantId(tenant.id);
+  const account = await prisma.customerAccount.findFirst({
+    where: { email: identityEmailFilter(data.email), tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
     include: { customer: true },
   });
   const passwordValid = await verifyPassword(

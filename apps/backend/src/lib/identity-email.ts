@@ -1,5 +1,6 @@
 import type { Prisma } from "../generated/prisma/client.js";
 import { normalizeEmail } from "./email.js";
+import { requireTenantId } from "./tenant-scope.js";
 
 /**
  * Serializes identity creation and e-mail changes across the internal User
@@ -10,10 +11,12 @@ import { normalizeEmail } from "./email.js";
 export async function lockIdentityEmail(
   tx: Prisma.TransactionClient,
   emailInput: string,
+  tenantId: string,
 ) {
+  requireTenantId(tenantId);
   const email = normalizeEmail(emailInput);
   await tx.$queryRaw`
-    SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))::text AS lock
+    SELECT pg_advisory_xact_lock(hashtextextended(${JSON.stringify([tenantId, email])}, 0))::text AS lock
   `;
   return email;
 }

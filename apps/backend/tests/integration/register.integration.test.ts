@@ -55,7 +55,7 @@ describe("POST /auth/customer/register — cadastro público pendente", () => {
     });
     expect(JSON.stringify(response.body)).not.toContain("senha123456");
 
-    const pending = await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({
+    const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow({
       where: { email: "joao.cliente@example.com" },
       include: { verificationToken: true },
     });
@@ -95,7 +95,7 @@ describe("POST /auth/customer/register — cadastro público pendente", () => {
     expect(await isPendingCustomerRegistrationTokenValid(oldToken)).toBe(false);
     expect(await isPendingCustomerRegistrationTokenValid(newToken)).toBe(true);
 
-    const pending = await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({
+    const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow({
       where: { email: "joao.cliente@example.com" },
     });
     expect(pending.name).toBe("João Atualizado");
@@ -212,7 +212,7 @@ describe("POST /auth/customer/register/resend", () => {
     await request(app).post("/auth/customer/register").send(registrationData());
     await processEmailOutboxBatch();
     const token = tokenFromLatestCustomerRegistrationEmail();
-    const pending = await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({
+    const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow({
       where: { email: "joao.cliente@example.com" },
     });
     await testPrisma.pendingCustomerRegistration.update({
@@ -235,7 +235,7 @@ describe("POST /auth/customer/register/resend", () => {
       .send(registrationData());
 
     expect(response.status).toBe(202);
-    const pending = await testPrisma.pendingCustomerRegistration.findUnique({
+    const pending = await testPrisma.pendingCustomerRegistration.findFirst({
       where: { email: "joao.cliente@example.com" },
     });
     expect(pending).not.toBeNull();

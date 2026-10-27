@@ -65,7 +65,7 @@ describe("POST /users — creation (admin only)", () => {
       expect(res.body.role).toBe(role);
       expect(res.body.password).toBeUndefined();
 
-      const stored = await testPrisma.user.findUniqueOrThrow({
+      const stored = await testPrisma.user.findFirstOrThrow({
         where: { email: `${role.toLowerCase()}-novo@example.com` },
       });
       expect(stored.role).toBe(role);

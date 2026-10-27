@@ -96,12 +96,12 @@ describe.each(["internal", "customer"] as const)("autenticação tenant-aware: %
     }
   });
 
-  it("não autentica conta sem tenant ou com relação de empresa inconsistente", async () => {
+  it("impede remover tenant e continua recusando login por empresa inconsistente", async () => {
     const identity = await identities(kind);
-    if (kind === "internal") await testPrisma.user.update({ where: { id: identity.id }, data: { tenantId: null } });
-    else await testPrisma.customerAccount.update({ where: { id: identity.id }, data: { tenantId: null } });
+    if (kind === "internal") await expect(testPrisma.$executeRaw`UPDATE "User" SET "tenantId"=NULL WHERE id=${identity.id}`).rejects.toThrow();
+    else await expect(testPrisma.$executeRaw`UPDATE "CustomerAccount" SET "tenantId"=NULL WHERE id=${identity.id}`).rejects.toThrow();
     expect((await request(app).post(`${identity.base}/login`).set("x-tenant-slug", INITIAL_TENANT.slug)
-      .send({ email: identity.email, password: FIXTURE_PASSWORD })).status).toBe(401);
+      .send({ email: identity.email, password: FIXTURE_PASSWORD })).status).toBe(200);
     if (identity.customer) {
       await expect(testPrisma.customerAccount.update({ where: { id: identity.id }, data: { tenantId: identity.other.id } })).rejects.toThrow();
       expect((await request(app).post(`${identity.base}/login`).set("x-tenant-slug", identity.other.slug)

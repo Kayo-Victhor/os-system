@@ -7,7 +7,7 @@
 // database) — running `prisma migrate deploy` directly from the shell
 // would apply migrations to os_system, not os_system_test. This script
 // forces .env.test's DATABASE_URL to take precedence before invoking the
-// Prisma CLI, and re-checks the same "must contain test" safety guard
+// Prisma CLI, and re-checks the exact local os_system_test safety guard
 // used everywhere else in the test setup before doing anything.
 //
 // No dependency on the `dotenv` package here (deliberately) — just a
@@ -37,10 +37,15 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-if (!/test/i.test(databaseUrl)) {
+let allowed = false;
+try {
+  const target = new URL(databaseUrl);
+  allowed = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname) && target.pathname === "/os_system_test";
+} catch { /* Invalid connection strings are never printed. */ }
+if (!allowed) {
   console.error(
     `${RED}${BOLD}✗${RESET} Recusando rodar migrations: a DATABASE_URL em .env.test não ` +
-      'contém "test". Isso nunca deve apontar para o banco de desenvolvimento (os_system) ' +
+      'é exclusivamente localhost/os_system_test. Isso nunca deve apontar para o banco de desenvolvimento (os_system) ' +
       "ou produção.",
   );
   process.exit(1);
@@ -50,9 +55,7 @@ if (!/test/i.test(databaseUrl)) {
 // `dotenv/config` (which loads the main .env) sets — this is the whole
 // point of the script.
 const env = { ...process.env, DATABASE_URL: databaseUrl };
-const redacted = databaseUrl.replace(/:[^:@/]+@/, ":****@");
-
-console.log(`Aplicando migrations em: ${redacted}\n`);
+console.log("Aplicando migrations exclusivamente em PostgreSQL local/os_system_test.\n");
 
 const result = spawnSync("pnpm", ["exec", "prisma", "migrate", "deploy"], {
   stdio: "inherit",

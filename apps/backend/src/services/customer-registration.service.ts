@@ -1,5 +1,7 @@
 import { prisma } from "../lib/prisma.js";
-import { normalizeEmail } from "../lib/email.js";
+import { requireTenantId } from "../lib/tenant-scope.js";
+import { normalizeEmail, identityEmailFilter } from "../lib/email.js";
+import { documentExists, normalizeDocument } from "../lib/document.js";
 import { hashPassword } from "../lib/password.js";
 import { lockIdentityEmail } from "../lib/identity-email.js";
 import {
@@ -36,18 +38,18 @@ interface LockedPendingRegistrationForResend {
   email: string;
 }
 
-async function hasIdentityConflict(email: string, document?: string, db: Prisma.TransactionClient = prisma) {
+async function hasIdentityConflict(email: string, tenantId: string, document?: string, db: Prisma.TransactionClient = prisma) {
   const [user, customerAccount, customerWithDocument] = await Promise.all([
     db.user.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: { tenantId, email: identityEmailFilter(email) },
       select: { id: true },
     }),
     db.customerAccount.findFirst({
-      where: { email: { equals: email, mode: "insensitive" } },
+      where: { tenantId, email: identityEmailFilter(email) },
       select: { id: true },
     }),
     document
-      ? db.customer.findUnique({ where: { document }, select: { id: true } })
+      ? documentExists(db, tenantId, document)
       : Promise.resolve(null),
   ]);
 
@@ -66,9 +68,10 @@ async function lockActiveTenant(tx: Prisma.TransactionClient, tenant: TenantCont
 }
 
 export async function requestCustomerRegistration(data: RegisterInput, tenant: TenantContext): Promise<boolean> {
+  requireTenantId(tenant.id);
   const email = normalizeEmail(data.email);
   const [identityConflict, passwordHash] = await Promise.all([
-    hasIdentityConflict(email, data.document),
+    hasIdentityConflict(email, tenant.id, data.document),
     hashPassword(data.password),
   ]);
   if (identityConflict) return false;
@@ -83,36 +86,22 @@ export async function requestCustomerRegistration(data: RegisterInput, tenant: T
 
   return prisma.$transaction(async (tx) => {
     if (!await lockActiveTenant(tx, tenant)) return false;
-    await lockIdentityEmail(tx, email);
-    const existing = await tx.pendingCustomerRegistration.findUnique({
-      where: { email }, select: { tenantId: true },
+    await lockIdentityEmail(tx, email, tenant.id);
+    const existing = await tx.pendingCustomerRegistration.findFirst({
+      where: { tenantId: tenant.id, email: identityEmailFilter(email) }, select: { id: true },
     });
-    // Global e-mail uniqueness is unchanged. Never move another company's
-    // pending registration or silently assign a historical orphan.
-    if (existing && existing.tenantId !== tenant.id) return false;
-    if (await hasIdentityConflict(email, data.document, tx)) return false;
-    const registration = await tx.pendingCustomerRegistration.upsert({
-      where: { email },
-      update: {
-        name: data.name,
-        passwordHash,
-        phone: data.phone,
-        document: data.document,
-        address: data.address,
-        expiresAt: pendingExpiresAt,
-      },
-      create: {
-        tenantId: tenant.id,
-        name: data.name,
-        email,
-        passwordHash,
-        phone: data.phone,
-        document: data.document,
-        address: data.address,
-        expiresAt: pendingExpiresAt,
-      },
-      select: { id: true, email: true },
-    });
+    if (await hasIdentityConflict(email, tenant.id, data.document, tx)) return false;
+    const pendingData = {
+      name: data.name,
+      passwordHash,
+      phone: data.phone,
+      document: data.document ? normalizeDocument(data.document) : undefined,
+      address: data.address,
+      expiresAt: pendingExpiresAt,
+    };
+    const registration = existing
+      ? await tx.pendingCustomerRegistration.update({ where: { id: existing.id, tenantId: tenant.id }, data: pendingData, select: { id: true, email: true } })
+      : await tx.pendingCustomerRegistration.create({ data: { ...pendingData, tenantId: tenant.id, email }, select: { id: true, email: true } });
 
     const verificationToken = await tx.pendingCustomerRegistrationToken.upsert({
       where: { pendingRegistrationId: registration.id },
@@ -139,8 +128,9 @@ export async function requestCustomerRegistration(data: RegisterInput, tenant: T
 }
 
 export async function resendCustomerRegistration(emailInput: string, tenant: TenantContext): Promise<boolean> {
+  requireTenantId(tenant.id);
   const email = normalizeEmail(emailInput);
-  if (await hasIdentityConflict(email)) return false;
+  if (await hasIdentityConflict(email, tenant.id)) return false;
 
   const { token, tokenHash } = generatePendingCustomerRegistrationToken();
   const tokenExpiresAt = new Date(
@@ -149,11 +139,11 @@ export async function resendCustomerRegistration(emailInput: string, tenant: Ten
 
   return prisma.$transaction(async (tx) => {
     if (!await lockActiveTenant(tx, tenant)) return false;
-    await lockIdentityEmail(tx, email);
+    await lockIdentityEmail(tx, email, tenant.id);
     const [pending] = await tx.$queryRaw<LockedPendingRegistrationForResend[]>`
       SELECT "id", "email"
       FROM "PendingCustomerRegistration"
-      WHERE "email" = ${email} AND "tenantId" = ${tenant.id} AND "expiresAt" > NOW()
+      WHERE lower("email") = ${email} AND "tenantId" = ${tenant.id} AND "expiresAt" > NOW()
       FOR UPDATE
     `;
     if (!pending) return false;
@@ -211,6 +201,7 @@ export async function confirmCustomerRegistration(
   token: string,
   tenant: TenantContext,
 ): Promise<CustomerRegistrationConfirmationResult> {
+  requireTenantId(tenant.id);
   const tokenHash = hashPendingCustomerRegistrationToken(token);
 
   return prisma.$transaction(async (tx) => {
@@ -222,7 +213,7 @@ export async function confirmCustomerRegistration(
     });
     if (!candidate || candidate.pendingRegistration.tenantId !== tenant.id) return "INVALID";
     if (!await lockActiveTenant(tx, tenant)) return "INVALID";
-    const email = await lockIdentityEmail(tx, candidate.pendingRegistration.email);
+    const email = await lockIdentityEmail(tx, candidate.pendingRegistration.email, tenant.id);
     const [pending] = await tx.$queryRaw<LockedPendingRegistration[]>`
       SELECT
         pending."id",
@@ -255,18 +246,15 @@ export async function confirmCustomerRegistration(
 
     const [userConflict, accountConflict, documentConflict] = await Promise.all([
       tx.user.findFirst({
-        where: { email: { equals: email, mode: "insensitive" } },
+        where: { tenantId: tenant.id, email: identityEmailFilter(email) },
         select: { id: true },
       }),
       tx.customerAccount.findFirst({
-        where: { email: { equals: email, mode: "insensitive" } },
+        where: { tenantId: tenant.id, email: identityEmailFilter(email) },
         select: { id: true },
       }),
       pending.document
-        ? tx.customer.findUnique({
-            where: { document: pending.document },
-            select: { id: true },
-          })
+        ? documentExists(tx, tenant.id, pending.document)
         : Promise.resolve(null),
     ]);
     if (userConflict || accountConflict || documentConflict) return "INVALID";

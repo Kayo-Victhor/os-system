@@ -1,4 +1,6 @@
 import { prisma } from "../lib/prisma.js";
+import { requireTenantId } from "../lib/tenant-scope.js";
+import { identityEmailFilter } from "../lib/email.js";
 import { verifyPassword, hashPassword } from "../lib/password.js";
 import type { LoginInput } from "../schemas/auth.schema.js";
 import type { UserRole } from "../generated/prisma/client.js";
@@ -63,7 +65,8 @@ function sessionUser(user: { id: string; name: string; email: string; role: User
 }
 
 export async function loginUser(data: LoginInput, tenant: TenantContext): Promise<LoginResult> {
-  const user = await prisma.user.findUnique({ where: { email: data.email, tenantId: tenant.id, tenant: { status: "ACTIVE" } } });
+  requireTenantId(tenant.id);
+  const user = await prisma.user.findFirst({ where: { email: identityEmailFilter(data.email), tenantId: tenant.id, tenant: { status: "ACTIVE" } } });
 
   // Always compare a hash, including for an unknown address, so timing does
   // not reveal whether an account exists.
@@ -168,8 +171,9 @@ export async function revokeRefreshToken(presentedToken: string, tenant: TenantC
 /** Returns false for absent accounts. The controller always gives
  * the same accepted response, so this result can never enumerate users. */
 export async function requestPasswordReset(email: string, tenant: TenantContext): Promise<boolean> {
-  const user = await prisma.user.findUnique({
-    where: { email, tenantId: tenant.id, tenant: { status: "ACTIVE" } },
+  requireTenantId(tenant.id);
+  const user = await prisma.user.findFirst({
+    where: { email: identityEmailFilter(email), tenantId: tenant.id, tenant: { status: "ACTIVE" } },
     select: { id: true, email: true },
   });
   if (!user) return false;

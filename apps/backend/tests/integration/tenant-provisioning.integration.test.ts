@@ -81,25 +81,24 @@ describe("provisionamento manual de empresa", () => {
       .rejects.toMatchObject<TenantProvisioningError>({ code: "INVALID_INPUT" });
   });
 
-  it("rejeita conflito de identidade e reverte a empresa", async () => {
-    await createFixtureUser("ATTENDANT", { email: "admin@example.com" });
-
-    await expect(provisionTenant(testPrisma, validInput))
-      .rejects.toMatchObject<TenantProvisioningError>({ code: "IDENTITY_CONFLICT" });
-    expect(await testPrisma.tenant.findUnique({ where: { slug: validInput.slug } })).toBeNull();
+  it("permite e-mail idêntico de outra empresa sem adotar a identidade", async () => {
+    const { user } = await createFixtureUser("ATTENDANT", { email: "admin@example.com" });
+    const result = await provisionTenant(testPrisma, validInput);
+    expect(result.admin.id).not.toBe(user.id);
+    expect(await testPrisma.user.findUnique({ where: { id: user.id } })).toEqual(user);
   });
 
-  it("rejeita User existente com diferença de caixa em outra empresa", async () => {
+  it("permite User com diferença de caixa em outra empresa sem alterá-lo", async () => {
     const { user } = await createFixtureUser("ATTENDANT", {
       email: "AdMiN@Example.COM",
     });
-    await expect(provisionTenant(testPrisma, validInput))
-      .rejects.toMatchObject({ code: "IDENTITY_CONFLICT" });
-    expect(await testPrisma.tenant.findUnique({ where: { slug: validInput.slug } })).toBeNull();
-    expect(await testPrisma.user.findMany()).toEqual([user]);
+    const result = await provisionTenant(testPrisma, validInput);
+    expect(result.admin.id).not.toBe(user.id);
+    expect(await testPrisma.user.findUnique({ where: { id: user.id } })).toEqual(user);
+    expect(await testPrisma.user.count()).toBe(2);
   });
 
-  it("rejeita CustomerAccount existente com diferença de caixa em outra empresa", async () => {
+  it("permite CustomerAccount com diferença de caixa em outra empresa sem alterá-la", async () => {
     const customer = await createFixtureCustomer();
     const account = await testPrisma.customerAccount.create({
       data: {
@@ -109,14 +108,12 @@ describe("provisionamento manual de empresa", () => {
         passwordHash: "hash-preexistente",
       },
     });
-    await expect(provisionTenant(testPrisma, validInput))
-      .rejects.toMatchObject({ code: "IDENTITY_CONFLICT" });
-    expect(await testPrisma.tenant.findUnique({ where: { slug: validInput.slug } })).toBeNull();
-    expect(await testPrisma.user.count()).toBe(0);
+    await provisionTenant(testPrisma, validInput);
+    expect(await testPrisma.user.count()).toBe(1);
     expect(await testPrisma.customerAccount.findMany()).toEqual([account]);
   });
 
-  it("permite somente uma identidade em duas empresas provisionadas concorrentemente", async () => {
+  it("permite identidade independente em duas empresas provisionadas concorrentemente", async () => {
     const slugs = ["empresa-primeira", "empresa-segunda"];
     const results = await Promise.allSettled([
       provisionTenant(testPrisma, { ...validInput, slug: slugs[0] }),
@@ -126,18 +123,16 @@ describe("provisionamento manual de empresa", () => {
         adminEmail: "admin@example.com",
       }),
     ]);
-    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
-    expect(results.find((result) => result.status === "rejected"))
-      .toMatchObject({ reason: { code: "IDENTITY_CONFLICT" } });
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(2);
     const tenants = await testPrisma.tenant.findMany({ where: { slug: { in: slugs } } });
-    expect(tenants).toHaveLength(1);
+    expect(tenants).toHaveLength(2);
     expect(await testPrisma.user.findMany({
       select: { tenantId: true, email: true, isPrimaryAdmin: true },
-    })).toEqual([{
-      tenantId: tenants[0].id,
+    })).toEqual(expect.arrayContaining(tenants.map(tenant => ({
+      tenantId: tenant.id,
       email: "admin@example.com",
       isPrimaryAdmin: true,
-    }]);
+    }))));
   });
 
   it("reverte a empresa se a criação do administrador falhar", async () => {
@@ -158,7 +153,7 @@ describe("provisionamento manual de empresa", () => {
     try {
       await expect(provisionTenant(testPrisma, validInput)).rejects.toThrow("forced admin failure");
       expect(await testPrisma.tenant.findUnique({ where: { slug: validInput.slug } })).toBeNull();
-      expect(await testPrisma.user.findUnique({ where: { email: "admin@example.com" } })).toBeNull();
+      expect(await testPrisma.user.findFirst({ where: { email: "admin@example.com" } })).toBeNull();
     } finally {
       await testPrisma.$executeRawUnsafe(`
         DROP TRIGGER IF EXISTS test_reject_provisioned_admin_trigger ON "User";

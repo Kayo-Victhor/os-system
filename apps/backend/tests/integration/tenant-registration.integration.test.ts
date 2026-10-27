@@ -18,7 +18,7 @@ afterEach(async () => {
 async function createPending() {
   await request(app).post("/auth/customer/register").set("x-tenant-slug", INITIAL_TENANT.slug)
     .send(registration).expect(202);
-  const pending = await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({ where: { email: registration.email } });
+  const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow({ where: { email: registration.email } });
   const event = await testPrisma.emailOutbox.findFirstOrThrow({ where: { recipient: registration.email } });
   const payload = event.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.token !== "string") {
@@ -41,7 +41,7 @@ describe("cadastro público com empresa explícita", () => {
     const link = getTestEmailOutbox().at(-1)?.customerRegistrationUrl;
     expect(link && new URL(link).pathname).toBe(`/empresa/${INITIAL_TENANT.slug}/confirmar-cadastro`);
     await confirm(token).expect(200);
-    const account = await testPrisma.customerAccount.findUniqueOrThrow({ where: { email: registration.email }, include: { customer: true } });
+    const account = await testPrisma.customerAccount.findFirstOrThrow({ where: { email: registration.email }, include: { customer: true } });
     expect(account.tenantId).toBe(pending.tenantId);
     expect(account.customer.tenantId).toBe(pending.tenantId);
     await request(app).post("/auth/customer/login").set("x-tenant-slug", INITIAL_TENANT.slug)
@@ -74,18 +74,19 @@ describe("cadastro público com empresa explícita", () => {
     expect(await testPrisma.emailOutbox.count()).toBe(0);
   });
 
-  it("não confirma, reenvia nem reassocia pending histórico sem empresa", async () => {
+  it("o banco impede tornar pending órfão e preserva a confirmação do vínculo válido", async () => {
     const { pending, token } = await createPending();
-    await testPrisma.pendingCustomerRegistration.update({ where: { id: pending.id }, data: { tenantId: null } });
-    await confirm(token).expect(400);
-    await request(app).post("/auth/customer/register/resend").set("x-tenant-slug", INITIAL_TENANT.slug).send({ email: pending.email }).expect(202);
-    await request(app).post("/auth/customer/register").set("x-tenant-slug", INITIAL_TENANT.slug).send(registration).expect(202);
-    expect((await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({ where: { id: pending.id } })).tenantId).toBeNull();
+    await expect(testPrisma.$executeRaw`UPDATE "PendingCustomerRegistration" SET "tenantId"=NULL WHERE id=${pending.id}`).rejects.toThrow();
+    expect((await testPrisma.pendingCustomerRegistration.findUniqueOrThrow({ where: { id: pending.id } })).tenantId).toBe(INITIAL_TENANT.id);
     expect(await testPrisma.emailOutbox.count()).toBe(1);
+    expect(await testPrisma.pendingCustomerRegistration.count()).toBe(1);
+    expect(await testPrisma.pendingCustomerRegistration.count({ where: { tenantId: INITIAL_TENANT.id } })).toBe(1);
     expect(await testPrisma.customer.count()).toBe(0);
     expect(await testPrisma.customerAccount.count()).toBe(0);
-    expect((await processEmailOutboxBatch()).skipped).toBe(1);
-    expect(getTestEmailOutbox()).toHaveLength(0);
+    expect((await processEmailOutboxBatch()).sent).toBe(1);
+    expect(getTestEmailOutbox()).toHaveLength(1);
+    await confirm(token).expect(200);
+    expect((await testPrisma.customerAccount.findFirstOrThrow()).tenantId).toBe(INITIAL_TENANT.id);
   });
 
   it("suspensão entre solicitação e confirmação impede consumo e envio", async () => {
@@ -110,7 +111,8 @@ describe("cadastro público com empresa explícita", () => {
     expect(repeat.status).toBe(202); expect(repeat.body).toEqual(absent.body); expect(resend.body).toEqual(absent.body);
     expect(await testPrisma.pendingCustomerRegistration.findUnique({ where: { id: pending.id } })).toEqual(pending);
     expect(await testPrisma.emailOutbox.findUnique({ where: { id: event.id } })).toEqual(event);
-    expect(await testPrisma.emailOutbox.count()).toBe(1);
+    expect(await testPrisma.emailOutbox.count()).toBe(3);
+    expect(await testPrisma.pendingCustomerRegistration.count({ where: { tenantId: other.id } })).toBe(1);
     await confirm(token).expect(200);
   });
 
@@ -132,13 +134,15 @@ describe("cadastro público com empresa explícita", () => {
     const responses = await Promise.all([INITIAL_TENANT.slug, other.slug].map(slug =>
       request(app).post("/auth/customer/register").set("x-tenant-slug", slug).send(registration)));
     expect(responses.map(response => response.status)).toEqual([202, 202]);
-    expect(await testPrisma.pendingCustomerRegistration.count()).toBe(1);
-    expect(await testPrisma.pendingCustomerRegistrationToken.count()).toBe(1);
-    expect(await testPrisma.emailOutbox.count()).toBe(1);
-    const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow();
-    const event = await testPrisma.emailOutbox.findFirstOrThrow();
-    expect(event.tenantId).toBe(pending.tenantId);
-    expect(event.payload).toMatchObject({ tenantSlug: pending.tenantId === INITIAL_TENANT.id ? INITIAL_TENANT.slug : other.slug });
+    expect(await testPrisma.pendingCustomerRegistration.count()).toBe(2);
+    expect(await testPrisma.pendingCustomerRegistrationToken.count()).toBe(2);
+    expect(await testPrisma.emailOutbox.count()).toBe(2);
+    for (const tenant of [INITIAL_TENANT, other]) {
+      const pending = await testPrisma.pendingCustomerRegistration.findFirstOrThrow({ where: { tenantId: tenant.id } });
+      const event = await testPrisma.emailOutbox.findFirstOrThrow({ where: { tenantId: tenant.id } });
+      expect(event.tenantId).toBe(pending.tenantId);
+      expect(event.payload).toMatchObject({ tenantSlug: tenant.slug });
+    }
   });
 
   it.each(["register", "register/resend"])("serializa confirmação concorrente com %s sem identidade parcial", async (path) => {

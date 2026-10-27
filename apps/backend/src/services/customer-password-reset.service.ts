@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
-import { normalizeEmail } from "../lib/email.js";
+import { requireTenantId } from "../lib/tenant-scope.js";
+import { normalizeEmail, identityEmailFilter } from "../lib/email.js";
 import { hashPassword } from "../lib/password.js";
 import {
   CUSTOMER_ACCOUNT_PASSWORD_RESET_TOKEN_TTL_SECONDS,
@@ -26,9 +27,10 @@ export async function requestCustomerAccountPasswordReset(
   emailInput: string,
   tenant: TenantContext,
 ): Promise<boolean> {
+  requireTenantId(tenant.id);
   const email = normalizeEmail(emailInput);
-  const account = await prisma.customerAccount.findUnique({
-    where: { email, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
+  const account = await prisma.customerAccount.findFirst({
+    where: { email: identityEmailFilter(email), tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
     select: {
       id: true,
       email: true,

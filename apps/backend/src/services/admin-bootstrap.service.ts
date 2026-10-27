@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client.js";
 import { lockIdentityEmail } from "../lib/identity-email.js";
+import { identityEmailFilter } from "../lib/email.js";
 import { hashPassword } from "../lib/password.js";
 import { passwordSchema } from "../schemas/user.schema.js";
 
@@ -50,7 +51,7 @@ export async function bootstrapPrimaryAdmin(
     );
   }
 
-  const email = await lockIdentityEmail(tx, input.email);
+  const email = await lockIdentityEmail(tx, input.email, input.tenantId);
   const primaryAdmins = await tx.user.findMany({
     where: { tenantId: input.tenantId, isPrimaryAdmin: true },
     select: { id: true, email: true },
@@ -64,11 +65,11 @@ export async function bootstrapPrimaryAdmin(
   }
 
   const configuredEmailUser = await tx.user.findFirst({
-    where: { email: { equals: email, mode: "insensitive" } },
+    where: { tenantId: input.tenantId, email: identityEmailFilter(email) },
     select: { id: true, role: true },
   });
   const configuredEmailCustomer = await tx.customerAccount.findFirst({
-    where: { email: { equals: email, mode: "insensitive" } },
+    where: { tenantId: input.tenantId, email: identityEmailFilter(email) },
     select: { id: true },
   });
   if (configuredEmailCustomer) {

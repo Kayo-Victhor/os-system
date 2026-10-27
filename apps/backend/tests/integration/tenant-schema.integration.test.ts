@@ -8,7 +8,7 @@ beforeEach(async () => {
 });
 
 describe("fundação do schema multi-tenant", () => {
-  it("mantém a empresa inicial e as seis relações em expansão nullable", async () => {
+  it("mantém a empresa inicial e as seis relações obrigatórias", async () => {
     expect(await testPrisma.tenant.findUnique({ where: { id: INITIAL_TENANT.id } }))
       .toMatchObject(INITIAL_TENANT);
 
@@ -23,26 +23,18 @@ describe("fundação do schema multi-tenant", () => {
       ORDER BY table_name
     `;
     expect(columns).toEqual([
-      { tableName: "Customer", isNullable: "YES" },
-      { tableName: "CustomerAccount", isNullable: "YES" },
-      { tableName: "EmailOutbox", isNullable: "YES" },
-      { tableName: "PendingCustomerRegistration", isNullable: "YES" },
-      { tableName: "ServiceOrder", isNullable: "YES" },
-      { tableName: "User", isNullable: "YES" },
+      { tableName: "Customer", isNullable: "NO" },
+      { tableName: "CustomerAccount", isNullable: "NO" },
+      { tableName: "EmailOutbox", isNullable: "NO" },
+      { tableName: "PendingCustomerRegistration", isNullable: "NO" },
+      { tableName: "ServiceOrder", isNullable: "NO" },
+      { tableName: "User", isNullable: "NO" },
     ]);
   });
 
   it("impede administrador principal sem empresa", async () => {
-    await expect(testPrisma.user.create({
-      data: {
-        name: "Administrador inválido",
-        email: "principal-sem-empresa@example.com",
-        password: "hash-irrelevante-para-a-constraint",
-        role: "ADMIN",
-        isPrimaryAdmin: true,
-        tenantId: null,
-      },
-    })).rejects.toThrow();
+    await expect(testPrisma.$executeRaw`INSERT INTO "User" (id,name,email,password,role,"isPrimaryAdmin","tenantId","updatedAt")
+      VALUES ('principal-sem-empresa','Administrador inválido','principal-sem-empresa@example.com','test-hash','ADMIN',true,NULL,now())`).rejects.toThrow();
   });
 
   it.each(["ADMIN", "ATTENDANT", "TECHNICIAN"] as const)(

@@ -1,4 +1,5 @@
 import { gotoCompany } from "../support/navigation.js";
+import { INITIAL_TENANT } from "../../apps/backend/src/domain/tenant.js";
 import type { Response } from "@playwright/test";
 
 import { expect, test, type Page } from "../support/fixtures.js";
@@ -108,11 +109,11 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
     await createInternalUserThroughUI(page, attendant);
     await createInternalUserThroughUI(page, technician);
 
-    const storedAttendant = await database.user.findUnique({
-      where: { email: attendant.email },
+    const storedAttendant = await database.user.findFirst({
+      where: { tenantId: INITIAL_TENANT.id, email: attendant.email },
     });
-    const storedTechnician = await database.user.findUnique({
-      where: { email: technician.email },
+    const storedTechnician = await database.user.findFirst({
+      where: { tenantId: INITIAL_TENANT.id, email: technician.email },
     });
 
     expect(storedAttendant).toMatchObject({
@@ -189,8 +190,8 @@ test("ciclo completo de equipe, cliente e ordem de serviço", async ({
     return body.id as string;
   });
 
-  const storedTechnician = await database.user.findUniqueOrThrow({
-    where: { email: technician.email },
+  const storedTechnician = await database.user.findFirstOrThrow({
+    where: { tenantId: INITIAL_TENANT.id, email: technician.email },
   });
   const otherTechnician = await createE2EUser("TECHNICIAN", runId, {
     name: `Outro técnico E2E ${runId}`,
