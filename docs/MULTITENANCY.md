@@ -518,6 +518,10 @@ de produção nem substitui a janela de rollout e a remediação reais.
 
 ## Remediação definitiva e tenant obrigatório — migration 34
 
+Ferramenta read-only, matriz de equivalência, backup/restauração e gates de
+rollout: [Pré-implantação multi-tenant](MULTITENANT-ROLLOUT.md). O manifesto não
+autoriza exclusões; o rollout real permanece bloqueado pelas evidências operacionais.
+
 `20261027120000_remediate_orphans_require_tenant` substitui a quarentena pela
 eliminação aprovada de dados sem vínculo empresarial seguro. Não adota registros
 na empresa inicial, não apaga `Tenant` e não introduz tenant padrão.

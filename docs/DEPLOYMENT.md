@@ -1,5 +1,11 @@
 # Deploy, validação e rollback
 
+Para a transição dos quatro blocos multi-tenant, seguir também
+[Pré-implantação multi-tenant](MULTITENANT-ROLLOUT.md). Ela exige inventário exato,
+aprovação do backfill/exclusões, recuperação ensaiada e parada de **todos** os
+escritores. A sequência genérica sem interrupção abaixo não é autorização para
+essa mudança incompatível.
+
 Este guia descreve o procedimento operacional confirmado para publicar e
 recuperar o OS-SYSTEM. A presença de uma configuração no repositório não prova
 que um serviço externo esteja ativo ou usando o commit esperado: confira o
