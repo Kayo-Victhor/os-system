@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
-import { normalizeEmail } from "../lib/email.js";
+import { requireTenantId } from "../lib/tenant-scope.js";
+import { normalizeEmail, identityEmailFilter } from "../lib/email.js";
 import { hashPassword } from "../lib/password.js";
 import {
   CUSTOMER_ACCOUNT_PASSWORD_RESET_TOKEN_TTL_SECONDS,
@@ -7,6 +8,7 @@ import {
   hashCustomerAccountPasswordResetToken,
 } from "../lib/tokens.js";
 import { enqueueLinkEmail } from "./email-outbox.service.js";
+import type { TenantContext } from "../middlewares/tenant.middleware.js";
 
 interface LockedCustomerPasswordReset {
   id: string;
@@ -23,10 +25,12 @@ interface CustomerPasswordResetCandidate {
 
 export async function requestCustomerAccountPasswordReset(
   emailInput: string,
+  tenant: TenantContext,
 ): Promise<boolean> {
+  requireTenantId(tenant.id);
   const email = normalizeEmail(emailInput);
-  const account = await prisma.customerAccount.findUnique({
-    where: { email },
+  const account = await prisma.customerAccount.findFirst({
+    where: { email: identityEmailFilter(email), tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
     select: {
       id: true,
       email: true,
@@ -58,7 +62,7 @@ export async function requestCustomerAccountPasswordReset(
       FOR UPDATE
     `;
     const currentAccount = await tx.customerAccount.findUnique({
-      where: { id: account.id },
+      where: { id: account.id, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
       select: { email: true, status: true, emailVerifiedAt: true },
     });
     if (
@@ -82,6 +86,7 @@ export async function requestCustomerAccountPasswordReset(
       token,
       tokenHash,
       relatedEntityId: resetToken.id,
+      tenant,
     });
     return true;
   });
@@ -90,6 +95,7 @@ export async function requestCustomerAccountPasswordReset(
 export async function resetCustomerAccountPassword(
   token: string,
   password: string,
+  tenant: TenantContext,
 ): Promise<boolean> {
   const tokenHash = hashCustomerAccountPasswordResetToken(token);
   // Argon2 is intentionally executed before opening the transaction so a
@@ -110,6 +116,7 @@ export async function resetCustomerAccountPassword(
       WHERE "id" = ${candidate.customerAccountId}
       FOR UPDATE
     `;
+    if (!await tx.customerAccount.count({ where: { id: candidate.customerAccountId, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } } })) return false;
 
     const [stored] = await tx.$queryRaw<LockedCustomerPasswordReset[]>`
       SELECT

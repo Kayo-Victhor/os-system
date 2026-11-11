@@ -1,3 +1,5 @@
+import { tenantHeaders, tenantSlugFromPath } from "./tenant.ts";
+
 const API_URL = import.meta.env.DEV
   ? (import.meta.env.VITE_API_URL ?? "http://localhost:3333")
   : "/api";
@@ -26,13 +28,14 @@ interface RequestOptions {
   body?: unknown;
   query?: Record<string, string | undefined>;
   signal?: AbortSignal;
+  tenantPath?: string;
 }
 
 const READ_REQUEST_TIMEOUT_MS = 30_000;
 const SESSION_REFRESH_TIMEOUT_MS = 30_000;
 
-let refreshInFlight: Promise<boolean> | null = null;
-let customerRefreshInFlight: Promise<boolean> | null = null;
+const refreshInFlight = new Map<string | null, Promise<boolean>>();
+const customerRefreshInFlight = new Map<string | null, Promise<boolean>>();
 
 function fetchWithTimeout(
   input: RequestInfo | URL,
@@ -58,40 +61,50 @@ function fetchWithTimeout(
   });
 }
 
-async function attemptRefresh(): Promise<boolean> {
-  if (!refreshInFlight) {
+async function attemptRefresh(tenantPath: string): Promise<boolean> {
+  const slug = tenantSlugFromPath(tenantPath);
+  if (!refreshInFlight.has(slug)) {
     const csrfToken = readCookie("csrf_token");
-    refreshInFlight = fetchWithTimeout(`${API_URL}/auth/refresh`, {
+    const pending = fetchWithTimeout(`${API_URL}/auth/refresh`, {
       method: "POST",
       credentials: "include",
-      headers: csrfToken ? { "x-csrf-token": csrfToken } : undefined,
+      headers: { ...tenantHeaders(tenantPath), ...(csrfToken ? { "x-csrf-token": csrfToken } : {}) },
     }, SESSION_REFRESH_TIMEOUT_MS)
       .then((res) => res.ok)
       .catch(() => false)
       .finally(() => {
-        refreshInFlight = null;
+        refreshInFlight.delete(slug);
       });
+    refreshInFlight.set(slug, pending);
   }
 
-  return refreshInFlight;
+  return refreshInFlight.get(slug) ?? false;
 }
 
-async function attemptCustomerRefresh(): Promise<boolean> {
-  if (!customerRefreshInFlight) {
+async function attemptCustomerRefresh(tenantPath: string): Promise<boolean> {
+  const slug = tenantSlugFromPath(tenantPath);
+  if (!customerRefreshInFlight.has(slug)) {
     const csrfToken = readCookie("customer_csrf_token");
-    customerRefreshInFlight = fetchWithTimeout(`${API_URL}/auth/customer/refresh`, {
+    const pending = fetchWithTimeout(`${API_URL}/auth/customer/refresh`, {
       method: "POST",
       credentials: "include",
-      headers: csrfToken ? { "x-csrf-token": csrfToken } : undefined,
+      headers: { ...tenantHeaders(tenantPath), ...(csrfToken ? { "x-csrf-token": csrfToken } : {}) },
     }, SESSION_REFRESH_TIMEOUT_MS)
       .then((res) => res.ok)
       .catch(() => false)
       .finally(() => {
-        customerRefreshInFlight = null;
+        customerRefreshInFlight.delete(slug);
       });
+    customerRefreshInFlight.set(slug, pending);
   }
 
-  return customerRefreshInFlight;
+  return customerRefreshInFlight.get(slug) ?? false;
+}
+
+function assertSameTenant(tenantPath: string) {
+  if (tenantSlugFromPath(window.location.pathname) !== tenantSlugFromPath(tenantPath)) {
+    throw new ApiError("O contexto da empresa mudou. Entre novamente.", 401);
+  }
 }
 
 function buildUrl(
@@ -117,7 +130,7 @@ async function rawRequest(
   csrfCookieName = "csrf_token",
 ) {
   const method = options.method ?? "GET";
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = tenantHeaders(options.tenantPath);
 
   if (options.body !== undefined) {
     headers["Content-Type"] = "application/json";
@@ -174,14 +187,18 @@ export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
+  const tenantPath = window.location.pathname;
+  options = { ...options, tenantPath };
   let res = await rawRequest(path, options);
+  assertSameTenant(tenantPath);
 
   if (
     res.status === 401 &&
     path !== "/auth/login" &&
     path !== "/auth/refresh"
   ) {
-    const refreshed = await attemptRefresh();
+    const refreshed = await attemptRefresh(tenantPath);
+    assertSameTenant(tenantPath);
 
     if (refreshed) {
       res = await rawRequest(path, options);
@@ -192,11 +209,14 @@ export async function apiRequest<T>(
   // cookie session. Tell the UI once it has definitively failed so guards
   // can return the person to the login screen instead of leaving an
   // authenticated-looking page with a generic request error.
+  assertSameTenant(tenantPath);
   if (res.status === 401 && path !== "/auth/login" && path !== "/auth/refresh") {
     window.dispatchEvent(new Event("os-system:session-expired"));
   }
 
-  return parseResponse<T>(res);
+  const result = await parseResponse<T>(res);
+  assertSameTenant(tenantPath);
+  return result;
 }
 
 const CUSTOMER_PUBLIC_PATHS = new Set([
@@ -213,19 +233,26 @@ export async function customerApiRequest<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
+  const tenantPath = window.location.pathname;
+  options = { ...options, tenantPath };
   let res = await rawRequest(path, options, "customer_csrf_token");
+  assertSameTenant(tenantPath);
   const canRefresh = !CUSTOMER_PUBLIC_PATHS.has(path);
 
   if (res.status === 401 && canRefresh) {
-    const refreshed = await attemptCustomerRefresh();
+    const refreshed = await attemptCustomerRefresh(tenantPath);
+    assertSameTenant(tenantPath);
     if (refreshed) {
       res = await rawRequest(path, options, "customer_csrf_token");
     }
   }
 
+  assertSameTenant(tenantPath);
   if (res.status === 401 && canRefresh) {
     window.dispatchEvent(new Event("os-system:customer-session-expired"));
   }
 
-  return parseResponse<T>(res);
+  const result = await parseResponse<T>(res);
+  assertSameTenant(tenantPath);
+  return result;
 }

@@ -13,6 +13,11 @@ enum UserRole {
   TECHNICIAN
 }
 
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+}
+
 enum CustomerAccountStatus {
   ACTIVE
   SUSPENDED
@@ -56,9 +61,10 @@ enum ServiceOrderEventType {
 }
 
 model User {
+  // SQL owns case-insensitive unique (tenantId, lower(email)); never restore @unique email.
   id                 String              @id @default(uuid())
   name               String
-  email              String              @unique
+  email              String
   password           String
   role               UserRole            @default(ATTENDANT)
   isPrimaryAdmin     Boolean             @default(false)
@@ -70,6 +76,27 @@ model User {
   serviceOrderNotes  ServiceOrderNote[]  @relation("ServiceOrderNoteAuthor")
   refreshTokens      RefreshToken[]
   passwordResetToken PasswordResetToken?
+  tenantId            String
+  tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, role])
+  // Composite keys support additional SQL tenant-integrity foreign keys.
+  @@unique([tenantId, id])
+}
+
+model Tenant {
+  id                           String                        @id @default(uuid())
+  name                         String
+  slug                         String                        @unique
+  status                       TenantStatus                  @default(ACTIVE)
+  createdAt                    DateTime                      @default(now())
+  updatedAt                    DateTime                      @updatedAt
+  users                        User[]
+  customers                    Customer[]
+  customerAccounts             CustomerAccount[]
+  serviceOrders                ServiceOrder[]
+  pendingCustomerRegistrations PendingCustomerRegistration[]
+  emailOutboxEntries           EmailOutbox[]
 }
 
 // Refresh tokens are stored as a hash (never the raw token) so a database
@@ -104,24 +131,31 @@ model PasswordResetToken {
 }
 
 model Customer {
+  // SQL owns unique (tenantId, normalized document); contact email is not an identity.
   id              String           @id @default(uuid())
   name            String
   email           String?
   phone           String?
-  document        String?          @unique
+  document        String?
   address         String?
   customerAccount CustomerAccount?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   serviceOrders   ServiceOrder[]
+  tenantId        String
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@unique([tenantId, id])
 }
 
 // CustomerAccount is the customer authentication identity. It is independent
 // from User, which is reserved exclusively for internal staff identities.
 model CustomerAccount {
+  // SQL owns case-insensitive unique (tenantId, lower(email)).
   id              String                @id @default(uuid())
   customerId      String                @unique
-  email           String                @unique
+  email           String
   passwordHash    String
   emailVerifiedAt DateTime?
   status          CustomerAccountStatus @default(ACTIVE)
@@ -131,6 +165,10 @@ model CustomerAccount {
   customer           Customer                           @relation(fields: [customerId], references: [id], onDelete: Cascade)
   passwordResetToken CustomerAccountPasswordResetToken?
   sessions            CustomerSession[]
+  tenantId             String
+  tenant               Tenant                              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
 }
 
 // A customer authentication session is independent from the internal User
@@ -186,9 +224,10 @@ model CustomerAccountPasswordResetToken {
 // Public customer registration remains isolated here until e-mail ownership
 // is confirmed. It never creates an internal User identity.
 model PendingCustomerRegistration {
+  // SQL owns case-insensitive unique (tenantId, lower(email)).
   id           String   @id @default(uuid())
   name         String
-  email        String   @unique
+  email        String
   passwordHash String
   phone        String?
   document     String?
@@ -198,8 +237,11 @@ model PendingCustomerRegistration {
   updatedAt    DateTime @updatedAt
 
   verificationToken PendingCustomerRegistrationToken?
+  tenantId          String
+  tenant            Tenant                            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([expiresAt])
+  @@index([tenantId, expiresAt])
 }
 
 // One current token per pending registration. Rotation replaces the stored
@@ -234,9 +276,12 @@ model EmailOutbox {
   relatedEntityId   String
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt
+  tenantId          String
+  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: Restrict)
 
   @@index([status, availableAt])
   @@index([type, relatedEntityId])
+  @@index([tenantId, status, availableAt])
 }
 
 model ServiceOrder {
@@ -252,10 +297,12 @@ model ServiceOrder {
   customerId   String
   technicianId String?
   createdById  String
+  tenantId     String
 
   customer   Customer            @relation(fields: [customerId], references: [id])
   technician User?               @relation("TechnicianOrders", fields: [technicianId], references: [id])
   createdBy  User                @relation("CreatedOrders", fields: [createdById], references: [id])
+  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   events     ServiceOrderEvent[]
   notes      ServiceOrderNote[]
 
@@ -264,6 +311,9 @@ model ServiceOrder {
 
   @@index([customerId, createdAt(sort: Desc)])
   @@index([technicianId, createdAt(sort: Desc)])
+  @@index([tenantId, createdAt(sort: Desc)])
+  @@index([tenantId, technicianId])
+  @@index([tenantId, customerId])
 }
 
 model ServiceOrderEvent {

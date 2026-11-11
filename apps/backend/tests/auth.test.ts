@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import request from "supertest";
+import request from "./helpers/request.js";
 
 // Hoisted by vitest above the imports below, so lib/prisma.js is mocked
 // before app.js (which imports it transitively) is ever evaluated.
@@ -23,7 +23,7 @@ describe("POST /auth/login", () => {
   it("logs in with valid credentials and sets session cookies", async () => {
     const passwordHash = await hashPassword(VALID_PASSWORD);
 
-    prismaMock.user.findUnique.mockResolvedValueOnce({
+    prismaMock.user.findFirst.mockResolvedValueOnce({
       id: "user-1",
       name: "Ana",
       email: "ana@example.com",
@@ -68,7 +68,7 @@ describe("POST /auth/login", () => {
   });
 
   it("rejects an unknown email with a generic message (no user enumeration)", async () => {
-    prismaMock.user.findUnique.mockResolvedValueOnce(null);
+    prismaMock.user.findFirst.mockResolvedValueOnce(null);
 
     const res = await request(app)
       .post("/auth/login")
@@ -82,7 +82,7 @@ describe("POST /auth/login", () => {
   it("rejects a wrong password with the same generic message", async () => {
     const passwordHash = await hashPassword(VALID_PASSWORD);
 
-    prismaMock.user.findUnique.mockResolvedValueOnce({
+    prismaMock.user.findFirst.mockResolvedValueOnce({
       id: "user-1",
       name: "Ana",
       email: "ana@example.com",
@@ -106,7 +106,7 @@ describe("POST /auth/login", () => {
       .send({ email: "not-an-email", password: "" });
 
     expect(res.status).toBe(400);
-    expect(prismaMock.user.findUnique).not.toHaveBeenCalled();
+    expect(prismaMock.user.findFirst).not.toHaveBeenCalled();
   });
 });
 

@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { requestTenant } from "../middlewares/tenant.middleware.js";
 
 import {
   createServiceOrder,
@@ -35,7 +36,7 @@ function authenticatedActor(
     res.status(401).json({ error: "Usuário não autenticado" });
     return null;
   }
-  return { userId: req.userId, role: req.userRole };
+  return { userId: req.userId, role: req.userRole, tenantId: requestTenant(req).id };
 }
 
 function validServiceOrderId(rawId: string, res: Response): string | null {
@@ -91,7 +92,7 @@ export async function createServiceOrderController(
   if (!actor) return;
 
   try {
-    const serviceOrder = await createServiceOrder(result.data, actor.userId);
+    const serviceOrder = await createServiceOrder(result.data, actor.userId, actor.tenantId);
 
     res.status(201).json(serviceOrder);
   } catch (error) {
@@ -204,7 +205,7 @@ export async function updateServiceOrderController(
   }
 
   try {
-    const serviceOrder = await getServiceOrderById(serviceOrderId);
+    const serviceOrder = await getServiceOrderById(serviceOrderId, actor);
 
     if (!serviceOrder) {
       res.status(404).json({
@@ -218,6 +219,7 @@ export async function updateServiceOrderController(
       serviceOrderId,
       result.data,
       actor.userId,
+      actor.tenantId,
     );
 
     res.json(updatedServiceOrder);
@@ -243,13 +245,15 @@ export async function updateServiceOrderController(
 // =====================================================
 
 export async function deleteServiceOrderController(
-  req: Request<{ id: string }>,
+  req: AuthenticatedRequest & Request<{ id: string }>,
   res: Response,
 ) {
+  const actor = authenticatedActor(req, res);
+  if (!actor) return;
   const serviceOrderId = validServiceOrderId(req.params.id, res);
   if (!serviceOrderId) return;
   try {
-    const serviceOrder = await getServiceOrderById(serviceOrderId);
+    const serviceOrder = await getServiceOrderById(serviceOrderId, actor);
 
     if (!serviceOrder) {
       res.status(404).json({
@@ -259,7 +263,7 @@ export async function deleteServiceOrderController(
       return;
     }
 
-    await deleteServiceOrder(serviceOrderId);
+    await deleteServiceOrder(serviceOrderId, requestTenant(req).id);
 
     res.status(204).send();
   } catch (error) {
@@ -306,6 +310,7 @@ export async function assignTechnicianController(
       serviceOrderId,
       result.data.technicianId,
       actor.userId,
+      actor.tenantId,
     );
 
     res.json(updatedServiceOrder);
@@ -393,11 +398,11 @@ export async function updateServiceOrderStatusController(
 }
 
 export async function listAssignableTechniciansController(
-  _req: Request,
+  req: Request,
   res: Response,
 ) {
   try {
-    res.json(await listAssignableTechnicians());
+    res.json(await listAssignableTechnicians(requestTenant(req).id));
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Erro ao listar técnicos disponíveis" });

@@ -1,5 +1,6 @@
+import { requireTenantId } from "../lib/tenant-scope.js";
 import { prisma } from "../lib/prisma.js";
-import { normalizeEmail } from "../lib/email.js";
+import { identityEmailFilter } from "../lib/email.js";
 import { verifyPassword } from "../lib/password.js";
 import {
   CUSTOMER_SESSION_TTL_SECONDS,
@@ -9,6 +10,7 @@ import {
   verifyCustomerAccessToken,
 } from "../lib/tokens.js";
 import type { CustomerLoginInput } from "../schemas/auth.schema.js";
+import type { TenantContext } from "../middlewares/tenant.middleware.js";
 
 const DUMMY_PASSWORD_HASH =
   "$argon2id$v=19$m=19456,t=2,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
@@ -80,9 +82,10 @@ function publicCustomerAccount(account: {
   };
 }
 
-async function loadPublicCustomerAccount(customerAccountId: string) {
+async function loadPublicCustomerAccount(customerAccountId: string, tenantId: string) {
+  requireTenantId(tenantId);
   return prisma.customerAccount.findUniqueOrThrow({
-    where: { id: customerAccountId },
+    where: { id: customerAccountId, tenantId, customer: { tenantId } },
     select: {
       id: true,
       email: true,
@@ -102,9 +105,11 @@ async function loadPublicCustomerAccount(customerAccountId: string) {
 
 export async function loginCustomerAccount(
   data: CustomerLoginInput,
+  tenant: TenantContext,
 ): Promise<CustomerSessionResult | null> {
-  const account = await prisma.customerAccount.findUnique({
-    where: { email: normalizeEmail(data.email) },
+  requireTenantId(tenant.id);
+  const account = await prisma.customerAccount.findFirst({
+    where: { email: identityEmailFilter(data.email), tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
     include: { customer: true },
   });
   const passwordValid = await verifyPassword(
@@ -132,6 +137,7 @@ export async function loginCustomerAccount(
       WHERE "id" = ${account.id}
       FOR UPDATE
     `;
+    if (!await tx.customerAccount.count({ where: { id: account.id, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } } })) return null;
     if (
       !locked ||
       locked.passwordHash !== account.passwordHash ||
@@ -159,6 +165,7 @@ export async function loginCustomerAccount(
       sub: account.id,
       sid: session.id,
       principalType: "CUSTOMER_ACCOUNT",
+      tenantId: tenant.id,
     }),
     refreshToken,
     customerAccount: publicCustomerAccount(account),
@@ -167,6 +174,7 @@ export async function loginCustomerAccount(
 
 export async function refreshCustomerSession(
   presentedToken: string,
+  tenant: TenantContext,
 ): Promise<CustomerSessionResult | null> {
   const tokenHash = hashCustomerSessionRefreshToken(presentedToken);
   const nextRefresh = generateCustomerSessionRefreshToken();
@@ -212,6 +220,7 @@ export async function refreshCustomerSession(
     `;
 
     if (!stored) return null;
+    if (!await tx.customerAccount.count({ where: { id: stored.customerAccountId, tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } } })) return null;
 
     const now = new Date();
     const invalid =
@@ -254,12 +263,13 @@ export async function refreshCustomerSession(
 
   if (!rotated) return null;
 
-  const account = await loadPublicCustomerAccount(rotated.customerAccountId);
+  const account = await loadPublicCustomerAccount(rotated.customerAccountId, tenant.id);
   return {
     accessToken: signCustomerAccessToken({
       sub: rotated.customerAccountId,
       sid: rotated.customerSessionId,
       principalType: "CUSTOMER_ACCOUNT",
+      tenantId: tenant.id,
     }),
     refreshToken: nextRefresh.token,
     customerAccount: publicCustomerAccount(account),
@@ -269,7 +279,7 @@ export async function refreshCustomerSession(
 export async function revokeCustomerSession(credentials: {
   accessToken?: string;
   refreshToken?: string;
-}) {
+}, tenant: TenantContext) {
   const sessions: Array<{ id: string; customerAccountId?: string }> = [];
 
   if (credentials.refreshToken) {
@@ -284,7 +294,7 @@ export async function revokeCustomerSession(credentials: {
   if (credentials.accessToken) {
     try {
       const payload = verifyCustomerAccessToken(credentials.accessToken);
-      sessions.push({ id: payload.sid, customerAccountId: payload.sub });
+      if (payload.tenantId === tenant.id) sessions.push({ id: payload.sid, customerAccountId: payload.sub });
     } catch {
       // Logout remains idempotent: an invalid/expired access token must not
       // prevent cookie cleanup or reveal token validation details.
@@ -296,6 +306,7 @@ export async function revokeCustomerSession(credentials: {
   await prisma.customerSession.updateMany({
     where: {
       revokedAt: null,
+      customerAccount: { tenantId: tenant.id, tenant: { status: "ACTIVE" }, customer: { tenantId: tenant.id } },
       OR: sessions.map(({ id, customerAccountId }) => ({
         id,
         ...(customerAccountId ? { customerAccountId } : {}),
@@ -305,13 +316,14 @@ export async function revokeCustomerSession(credentials: {
   });
 }
 
-export async function getCustomerAccountProfile(customerAccountId: string) {
-  return loadPublicCustomerAccount(customerAccountId);
+export async function getCustomerAccountProfile(customerAccountId: string, tenantId: string) {
+  return loadPublicCustomerAccount(customerAccountId, tenantId);
 }
 
-export async function listCustomerServiceOrders(customerId: string) {
+export async function listCustomerServiceOrders(customerId: string, tenantId: string) {
+  requireTenantId(tenantId);
   return prisma.serviceOrder.findMany({
-    where: { customerId },
+    where: { customerId, tenantId },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -329,11 +341,14 @@ export async function listCustomerServiceOrders(customerId: string) {
 export async function getCustomerServiceOrder(
   customerId: string,
   serviceOrderId: string,
+  tenantId: string,
 ) {
+  requireTenantId(tenantId);
   return prisma.serviceOrder.findFirst({
     where: {
       id: serviceOrderId,
       customerId,
+      tenantId,
     },
     select: {
       id: true,
@@ -359,9 +374,11 @@ const CUSTOMER_VISIBLE_EVENT_TYPES = [
 export async function listCustomerServiceOrderEvents(
   customerId: string,
   serviceOrderId: string,
+  tenantId: string,
 ) {
+  requireTenantId(tenantId);
   const order = await prisma.serviceOrder.findFirst({
-    where: { id: serviceOrderId, customerId },
+    where: { id: serviceOrderId, customerId, tenantId },
     select: { id: true },
   });
   if (!order) return null;
@@ -369,6 +386,7 @@ export async function listCustomerServiceOrderEvents(
   const events = await prisma.serviceOrderEvent.findMany({
     where: {
       serviceOrderId,
+      serviceOrder: { tenantId },
       type: { in: [...CUSTOMER_VISIBLE_EVENT_TYPES] },
     },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -385,7 +403,7 @@ export async function listCustomerServiceOrderEvents(
     .map((event) => event.newTechnicianId)
     .filter((id): id is string => Boolean(id)))];
   const technicians = await prisma.user.findMany({
-    where: { id: { in: technicianIds } },
+    where: { tenantId, id: { in: technicianIds } },
     select: { id: true, name: true },
   });
   const technicianNames = new Map(technicians.map((technician) => [technician.id, technician.name]));

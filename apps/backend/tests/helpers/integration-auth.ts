@@ -1,4 +1,4 @@
-import request from "supertest";
+import request from "./request.js";
 import type { Express } from "express";
 
 function extractCookieValue(cookies: string[], name: string): string | undefined {

@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { COMPANY_PREFIX } from "./navigation.js";
 
 /** Keep one-time credentials out of Playwright's named navigation steps.
  * Callers must also disable traces and screenshots for credential flows.
@@ -9,9 +10,10 @@ export async function openCredentialLink(
   pathname: "/confirmar-cadastro" | "/customer/reset-password" | "/resetar-senha",
   token: string,
 ) {
-  await page.goto(pathname);
+  const companyPath = `${COMPANY_PREFIX}${pathname}`;
+  await page.goto(companyPath);
   await page.evaluate(({ pathname, token }) => {
     window.history.replaceState(null, "", `${pathname}?token=${encodeURIComponent(token)}`);
-  }, { pathname, token });
+  }, { pathname: companyPath, token });
   await page.reload();
 }

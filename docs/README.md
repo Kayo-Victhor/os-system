@@ -13,6 +13,8 @@ fonte de verdade.
 - [API](API.md): rotas, autenticação, filtros, corpos, respostas e escopos.
 - [SLA de resolução](SLA.md): metas, relógio, estados e tratamento de ordens
   legadas.
+- [Fundação multi-tenant](MULTITENANCY.md): modelo de empresa, seed,
+  provisionamento manual e limitações da fase de expansão.
 - [Segurança](SECURITY.md): identidades, cookies, CSRF, permissões, ownership,
   rate limiting, RLS, retenção e anonimização.
 - [Deploy e operação](DEPLOYMENT.md): proxy Vercel → Render, banco, migrations,

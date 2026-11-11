@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { requestTenant } from "../middlewares/tenant.middleware.js";
 
 import {
   createCustomer,
@@ -68,7 +69,7 @@ export async function createCustomerController(req: Request, res: Response) {
   }
 
   try {
-    const customer = await createCustomer(result.data);
+    const customer = await createCustomer(result.data, requestTenant(req).id);
 
     res.status(201).json(customer);
   } catch (error) {
@@ -99,8 +100,8 @@ export async function listCustomersController(req: AuthenticatedRequest, res: Re
 
   try {
     const customers = req.userRole === "TECHNICIAN" && req.userId
-      ? await listCustomersForTechnician(req.userId, result.data)
-      : await listCustomers(result.data);
+      ? await listCustomersForTechnician(req.userId, result.data, requestTenant(req).id)
+      : await listCustomers(result.data, requestTenant(req).id);
 
     res.json(customers);
   } catch (error) {
@@ -119,13 +120,13 @@ export async function getCustomerByIdController(
   try {
     if (req.userRole === "TECHNICIAN") {
       const customer = req.userId
-        ? await getCustomerByIdForTechnician(req.params.id, req.userId)
+        ? await getCustomerByIdForTechnician(req.params.id, req.userId, requestTenant(req).id)
         : null;
       if (!customer) { res.status(404).json({ error: "Cliente não encontrado" }); return; }
       res.json(customer);
       return;
     }
-    const customer = await getCustomerById(req.params.id);
+    const customer = await getCustomerById(req.params.id, requestTenant(req).id);
 
     if (!customer) {
       res.status(404).json({
@@ -161,7 +162,7 @@ export async function updateCustomerController(
   }
 
   try {
-    const customer = await getCustomerById(req.params.id);
+    const customer = await getCustomerById(req.params.id, requestTenant(req).id);
 
     if (!customer) {
       res.status(404).json({
@@ -173,7 +174,8 @@ export async function updateCustomerController(
 
     const updatedCustomer = await updateCustomer(
       req.params.id,
-      result.data
+      result.data,
+      requestTenant(req).id,
     );
 
     res.json(updatedCustomer);
@@ -201,7 +203,7 @@ export async function deleteCustomerController(
   if (!customerId) return;
 
   try {
-    await deleteCustomer(customerId);
+    await deleteCustomer(customerId, requestTenant(req).id);
 
     res.status(204).send();
   } catch (error) {
@@ -237,6 +239,7 @@ export async function updateCustomerAccountStatusController(
     const customerAccount = await setCustomerAccountStatus(
       customerId,
       result.data.status,
+      requestTenant(req).id,
     );
     console.info(
       result.data.status === "SUSPENDED"
@@ -265,7 +268,7 @@ export async function deleteCustomerAccountController(
   }
 
   try {
-    await deleteCustomerAccount(customerId);
+    await deleteCustomerAccount(customerId, requestTenant(req).id);
     console.info("customer account deleted", { customerId });
     res.status(204).send();
   } catch (error) {
@@ -288,7 +291,7 @@ export async function anonymizeCustomerController(
   }
 
   try {
-    const customer = await anonymizeCustomer(customerId);
+    const customer = await anonymizeCustomer(customerId, requestTenant(req).id);
     console.info("customer anonymized", { customerId });
     res.json(customer);
   } catch (error) {

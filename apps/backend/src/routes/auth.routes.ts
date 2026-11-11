@@ -40,8 +40,16 @@ import {
   csrfProtectionForSession,
 } from "../middlewares/csrf.middleware.js";
 import { customerAuthMiddleware } from "../middlewares/customer-auth.middleware.js";
+import { tenantMiddleware } from "../middlewares/tenant.middleware.js";
 
 const router = Router();
+
+router.use((req, res, next) => {
+  // Preflight declares header names, never the company value. The trusted
+  // proxy boundary already ran; the actual request must still resolve tenant.
+  if (req.method === "OPTIONS") next();
+  else void tenantMiddleware(req, res, next);
+});
 
 // /register remains as a compatibility alias. Both paths persist only a
 // pending customer registration and never create an internal User.

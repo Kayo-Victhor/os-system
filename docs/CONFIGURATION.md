@@ -98,6 +98,20 @@ famílias de sessão expiradas/revogadas.
 Essas variáveis não criam contas durante o startup normal; são lidas somente por
 `pnpm --filter backend seed`.
 
+## Provisionamento manual de empresa
+
+| Variável | Obrigatória para o comando | Finalidade |
+|---|---:|---|
+| `PROVISION_TENANT_NAME` | sim | Nome da empresa |
+| `PROVISION_TENANT_SLUG` | sim | Slug normalizado e único da empresa |
+| `PROVISION_ADMIN_EMAIL` | sim | E-mail globalmente único do administrador inicial |
+| `PROVISION_ADMIN_PASSWORD` | sim | Senha inicial, processada com Argon2id |
+
+Essas variáveis são lidas somente por
+`pnpm --filter backend tenant:provision`. Não passe a senha como argumento de
+linha de comando. O provisionamento não substitui os blocos futuros de contexto
+e isolamento por empresa.
+
 ## Frontend e Function Vercel
 
 | Variável | Onde | Obrigatoriedade | Finalidade |

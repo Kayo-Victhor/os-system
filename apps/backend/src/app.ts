@@ -56,7 +56,7 @@ app.use(
     // outside that boundary while retaining its existing CORS behavior.
     preflightContinue: true,
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "x-csrf-token"],
+    allowedHeaders: ["Content-Type", "x-csrf-token", "x-tenant-slug"],
   }),
 );
 

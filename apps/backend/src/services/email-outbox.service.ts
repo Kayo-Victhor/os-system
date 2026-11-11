@@ -1,4 +1,6 @@
 import type { Prisma } from "../generated/prisma/client.js";
+import type { TenantContext } from "../middlewares/tenant.middleware.js";
+import { requireTenantId } from "../lib/tenant-scope.js";
 
 type OutboxTransaction = Prisma.TransactionClient;
 
@@ -12,6 +14,7 @@ interface EnqueueEmailInput {
   token: string;
   tokenHash: string;
   relatedEntityId: string;
+  tenant: TenantContext;
 }
 
 /**
@@ -26,7 +29,9 @@ export async function enqueueLinkEmail({
   token,
   tokenHash,
   relatedEntityId,
+  tenant,
 }: EnqueueEmailInput) {
+  requireTenantId(tenant.id);
   await tx.emailOutbox.updateMany({
     where: {
       type,
@@ -46,7 +51,8 @@ export async function enqueueLinkEmail({
     create: {
       type,
       recipient,
-      payload: { token },
+      payload: { token, tenantSlug: tenant.slug },
+      tenantId: tenant.id,
       relatedEntityId,
       deduplicationKey: `${type}:${relatedEntityId}:${tokenHash}`,
     },

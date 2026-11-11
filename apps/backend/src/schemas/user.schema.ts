@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeEmail } from "../lib/email.js";
+import { documentSchema } from "./customer.schema.js";
 
 export const passwordSchema = z
   .string({ error: "Informe a senha" })
@@ -36,7 +37,7 @@ export const registerSchema = z.object({
   email: z.string().transform(normalizeEmail).pipe(z.string().email()),
   password: passwordSchema,
   phone: z.string().min(8).max(30).optional(),
-  document: z.string().min(3).max(40).optional(),
+  document: documentSchema.optional(),
   address: z.string().min(3).max(255).optional(),
 });
 

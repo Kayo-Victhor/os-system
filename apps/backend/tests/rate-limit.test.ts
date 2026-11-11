@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
+import request from "./helpers/request.js";
 
 vi.mock("../src/lib/prisma.js", async () => {
   const { prismaMock } = await import("./helpers/prisma-mock.js");
@@ -8,8 +8,10 @@ vi.mock("../src/lib/prisma.js", async () => {
 
 const originalNodeEnv = process.env.NODE_ENV;
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.resetModules();
+  const { resetPrismaMock } = await import("./helpers/prisma-mock.js");
+  resetPrismaMock();
   process.env.NODE_ENV = "development";
 });
 

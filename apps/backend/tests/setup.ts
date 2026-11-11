@@ -12,8 +12,8 @@ import dotenv from "dotenv";
 dotenv.config({ path: ".env.test", override: true });
 
 // ---------------------------------------------------------------------
-// Safety guard: refuse to run ANY test if DATABASE_URL doesn't look like
-// a dedicated test database. This runs unconditionally, for every test
+// Safety guard: require the exact local os_system_test database. This runs
+// unconditionally, for every test
 // file (setupFiles execute before each test file), before any test has a
 // chance to call resetDatabase() or otherwise touch the database. It is
 // intentionally a hard crash, not a warning — the whole point is that a
@@ -25,17 +25,17 @@ dotenv.config({ path: ".env.test", override: true });
 // how setup runs) doesn't lose the protection.
 // ---------------------------------------------------------------------
 const databaseUrl = process.env.DATABASE_URL ?? "";
-const looksLikeTestDatabase = /test/i.test(databaseUrl);
+let looksLikeTestDatabase = false;
+try {
+  const target = new URL(databaseUrl);
+  looksLikeTestDatabase = ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)
+    && target.pathname === "/os_system_test";
+} catch { /* Invalid configuration fails closed without echoing its value. */ }
 
 if (!looksLikeTestDatabase) {
-  const redacted = databaseUrl
-    ? databaseUrl.replace(/:[^:@/]+@/, ":****@")
-    : "(não definida)";
-
   throw new Error(
     "Recusando executar os testes: DATABASE_URL não aponta para um banco " +
-      'de testes (o nome do banco precisa conter "test"). ' +
-      `Valor atual: ${redacted}\n\n` +
+      'local exclusivo (localhost/os_system_test). ' +
       "Os testes NUNCA devem rodar contra o banco de desenvolvimento " +
       "(os_system) ou qualquer banco de produção — eles apagam todos os " +
       "dados antes de cada teste.\n\n" +
@@ -60,5 +60,5 @@ try {
   const dbName = parsed.pathname.replace(/^\//, "");
   console.log(`[test-db] host=${parsed.hostname} port=${parsed.port || "5432"} database=${dbName}`);
 } catch {
-  console.log(`[test-db] DATABASE_URL contains "test" but isn't a parseable URL: ${databaseUrl.replace(/:[^:@/]+@/, ":****@")}`);
+  console.log("[test-db] Configuração inválida; conexão não divulgada.");
 }

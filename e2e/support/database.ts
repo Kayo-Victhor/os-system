@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { INITIAL_TENANT } from "../../apps/backend/src/domain/tenant.js";
 
 import { applyE2EEnvironment } from "../../scripts/e2e-env.mjs";
 
@@ -75,6 +76,7 @@ export async function createE2EUser(
   const user = await database.user.create({
     data: {
       name,
+      tenantId: INITIAL_TENANT.id,
       email,
       password: await hashPassword(password),
       role,
@@ -91,6 +93,7 @@ export async function createE2ECustomer(runId: string, name?: string) {
   return database.customer.create({
     data: {
       name: name ?? `Cliente E2E ${runId}`,
+      tenantId: INITIAL_TENANT.id,
       email: `cliente-${runId}-${suffix}@example.test`,
       phone: "11999990000",
       document: `E2E-${runId}-${suffix}`,
@@ -120,6 +123,7 @@ export async function createE2ECustomerAccount(
   const customer = await database.customer.create({
     data: {
       name: overrides.name ?? `Cliente portal E2E ${runId}`,
+      tenantId: INITIAL_TENANT.id,
       email,
       phone: "11999990000",
       document: `PORTAL-${runId}-${suffix}`,
@@ -129,6 +133,7 @@ export async function createE2ECustomerAccount(
   const account = await database.customerAccount.create({
     data: {
       customerId: customer.id,
+      tenantId: INITIAL_TENANT.id,
       email,
       passwordHash: await hashPassword(password),
       emailVerifiedAt: new Date(),
@@ -185,6 +190,7 @@ export async function createE2EServiceOrder(params: {
       title: params.title ?? `Ordem E2E ${params.runId}`,
       description: "Descrição criada para a suíte E2E local.",
       customerId: params.customerId,
+      tenantId: INITIAL_TENANT.id,
       createdById: params.createdById,
       technicianId: params.technicianId ?? null,
       status: params.status ?? "OPEN",

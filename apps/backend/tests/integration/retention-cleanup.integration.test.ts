@@ -1,3 +1,4 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -33,6 +34,7 @@ async function createCustomerAccount(email: string) {
   const customer = await createFixtureCustomer({ email });
   return testPrisma.customerAccount.create({
     data: {
+      tenantId: INITIAL_TENANT.id,
       customerId: customer.id,
       email,
       passwordHash: await hashPassword(CUSTOMER_PASSWORD),
@@ -61,6 +63,7 @@ describe("limpeza automática por retenção", () => {
 
     const activePending = await testPrisma.pendingCustomerRegistration.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         name: "Cadastro ativo",
         email: "cadastro.ativo@example.com",
         passwordHash: "hash-ativo",
@@ -73,6 +76,7 @@ describe("limpeza automática por retenção", () => {
     const activePendingStaleToken =
       await testPrisma.pendingCustomerRegistration.create({
         data: {
+          tenantId: INITIAL_TENANT.id,
           name: "Token expirado",
           email: "token.expirado@example.com",
           passwordHash: "hash-token-expirado",
@@ -84,6 +88,7 @@ describe("limpeza automática por retenção", () => {
       });
     await testPrisma.pendingCustomerRegistration.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         name: "Cadastro expirado",
         email: "cadastro.expirado@example.com",
         passwordHash: "hash-expirado",
@@ -208,6 +213,7 @@ describe("limpeza automática por retenção", () => {
     });
     const outbox = await testPrisma.emailOutbox.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         type: "INTERNAL_PASSWORD_RESET",
         recipient: "outbox.preservada@example.com",
         payload: {},
@@ -299,10 +305,10 @@ describe("limpeza automática por retenção", () => {
     const login = await loginCustomerAccount({
       email: account.email,
       password: CUSTOMER_PASSWORD,
-    });
+    }, INITIAL_TENANT);
     expect(login).not.toBeNull();
 
-    const rotated = await refreshCustomerSession(login!.refreshToken);
+    const rotated = await refreshCustomerSession(login!.refreshToken, INITIAL_TENANT);
     expect(rotated).not.toBeNull();
     const beforeCleanup = await testPrisma.customerSessionRefreshToken.count();
     expect(beforeCleanup).toBe(2);
@@ -315,9 +321,9 @@ describe("limpeza automática por retenção", () => {
     expect(removed.customerSessionRefreshTokens).toBe(0);
     expect(await testPrisma.customerSessionRefreshToken.count()).toBe(2);
 
-    expect(await refreshCustomerSession(login!.refreshToken)).toBeNull();
+    expect(await refreshCustomerSession(login!.refreshToken, INITIAL_TENANT)).toBeNull();
     expect((await testPrisma.customerSession.findFirstOrThrow()).revokedAt).not.toBeNull();
-    expect(await refreshCustomerSession(rotated!.refreshToken)).toBeNull();
+    expect(await refreshCustomerSession(rotated!.refreshToken, INITIAL_TENANT)).toBeNull();
   });
 
   it("convive com registro, confirmação, reenvio, reset e refresh concorrentes", async () => {
@@ -327,12 +333,12 @@ describe("limpeza automática por retenção", () => {
       name: "Confirmar Concorrente",
       email: confirmEmail,
       password: CUSTOMER_PASSWORD,
-    });
+    }, INITIAL_TENANT);
     await requestCustomerRegistration({
       name: "Reenviar Concorrente",
       email: resendEmail,
       password: CUSTOMER_PASSWORD,
-    });
+    }, INITIAL_TENANT);
     const confirmationEvent = await testPrisma.emailOutbox.findFirstOrThrow({
       where: {
         recipient: confirmEmail,
@@ -349,21 +355,21 @@ describe("limpeza automática por retenção", () => {
     const login = await loginCustomerAccount({
       email: refreshAccount.email,
       password: CUSTOMER_PASSWORD,
-    });
+    }, INITIAL_TENANT);
     expect(login).not.toBeNull();
 
     const [, confirmation] = await Promise.all([
       runRetentionCleanupBatch(),
-      confirmCustomerRegistration(confirmationPayload.token),
+      confirmCustomerRegistration(confirmationPayload.token, INITIAL_TENANT),
     ]);
     expect(confirmation).toBe("CONFIRMED");
-    expect(await testPrisma.customerAccount.findUnique({
+    expect(await testPrisma.customerAccount.findFirst({
       where: { email: confirmEmail },
     })).not.toBeNull();
 
     const [, resent] = await Promise.all([
       runRetentionCleanupBatch(),
-      resendCustomerRegistration(resendEmail),
+      resendCustomerRegistration(resendEmail, INITIAL_TENANT),
     ]);
     expect(resent).toBe(true);
     expect(await testPrisma.pendingCustomerRegistrationToken.findFirst({
@@ -372,7 +378,7 @@ describe("limpeza automática por retenção", () => {
 
     const [, resetRequested] = await Promise.all([
       runRetentionCleanupBatch(),
-      requestCustomerAccountPasswordReset(resetAccount.email),
+      requestCustomerAccountPasswordReset(resetAccount.email, INITIAL_TENANT),
     ]);
     expect(resetRequested).toBe(true);
     expect(await testPrisma.customerAccountPasswordResetToken.findUnique({
@@ -381,7 +387,7 @@ describe("limpeza automática por retenção", () => {
 
     const [, refreshed] = await Promise.all([
       runRetentionCleanupBatch(),
-      refreshCustomerSession(login!.refreshToken),
+      refreshCustomerSession(login!.refreshToken, INITIAL_TENANT),
     ]);
     expect(refreshed).not.toBeNull();
     expect(await testPrisma.customerSession.count({
@@ -390,7 +396,7 @@ describe("limpeza automática por retenção", () => {
 
     await Promise.all([
       runRetentionCleanupBatch(),
-      revokeCustomerSession({ refreshToken: refreshed!.refreshToken }),
+      revokeCustomerSession({ refreshToken: refreshed!.refreshToken }, INITIAL_TENANT),
     ]);
     expect((await testPrisma.customerSession.findFirstOrThrow({
       where: { customerAccountId: refreshAccount.id },

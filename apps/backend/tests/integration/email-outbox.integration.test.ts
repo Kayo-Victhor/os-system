@@ -1,5 +1,6 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import { hashPassword } from "../../src/lib/password.js";
@@ -31,6 +32,7 @@ async function createCustomerAccount(email = "outbox.reset@example.com") {
   const customer = await createFixtureCustomer();
   return testPrisma.customerAccount.create({
     data: {
+      tenantId: INITIAL_TENANT.id,
       customerId: customer.id,
       email,
       passwordHash: await hashPassword("senha-original-123"),

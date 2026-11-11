@@ -100,6 +100,8 @@ inicialização da tabela `_prisma_migrations` no shadow database.
 
 ### Modelos principais
 
+- `Tenant`: empresa à qual as identidades e registros operacionais serão
+  associados;
 - `User`, `RefreshToken` e `PasswordResetToken`: equipe interna;
 - `Customer` e `CustomerAccount`: cadastro operacional e identidade do cliente;
 - `CustomerSession` e `CustomerSessionRefreshToken`: sessões do portal;
@@ -117,9 +119,24 @@ removido e `Cascade` de eventos/notas quando a própria OS é excluída.
 pnpm --filter backend seed
 ```
 
-O seed exige `ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD`. Ele é idempotente para o
-administrador principal: cria ou atualiza uma única identidade `ADMIN`, preserva
-seu identificador e não gera dados demonstrativos.
+O seed exige `ADMIN_EMAIL` e `SEED_ADMIN_PASSWORD`. Ele localiza ou cria de
+forma idempotente a empresa inicial `os-system` e cria ou atualiza o seu único
+administrador principal, preservando os identificadores e sem gerar dados
+demonstrativos.
+
+O provisionamento manual de outra empresa usa variáveis de ambiente para que a
+senha não apareça na lista de processos:
+
+```bash
+PROVISION_TENANT_NAME="Empresa Exemplo" \
+PROVISION_TENANT_SLUG="empresa-exemplo" \
+PROVISION_ADMIN_EMAIL="admin@example.com" \
+PROVISION_ADMIN_PASSWORD="uma-senha-segura" \
+pnpm --filter backend tenant:provision
+```
+
+Esse comando prepara a empresa e seu administrador numa transação, mas não
+habilita operação multi-tenant segura. Consulte [MULTITENANCY.md](MULTITENANCY.md).
 
 ## Execução local
 

@@ -10,7 +10,7 @@ export class EmailDeliveryError extends Error {
   }
 }
 
-interface LinkEmail { to: string; token: string; }
+interface LinkEmail { to: string; token: string; tenantSlug?: string; }
 export interface EmailDeliveryResult { providerMessageId?: string; }
 interface TestEmail {
   to: string;
@@ -67,8 +67,8 @@ async function deliverEmail(
   }
 }
 
-export async function sendPasswordResetEmail({ to, token }: LinkEmail) {
-  const url = linkUrl("/resetar-senha", token);
+export async function sendPasswordResetEmail({ to, token, tenantSlug }: LinkEmail) {
+  const url = linkUrl(tenantSlug ? `/empresa/${encodeURIComponent(tenantSlug)}/resetar-senha` : "/resetar-senha", token);
   if (process.env.NODE_ENV === "test") {
     testOutbox.push({ to, passwordResetUrl: url });
     return {};
@@ -76,8 +76,8 @@ export async function sendPasswordResetEmail({ to, token }: LinkEmail) {
   return deliverEmail(to, "Redefina sua senha no OS System", '<p>Recebemos uma solicitação para redefinir sua senha no OS System.</p><p>Este link é válido por 60 minutos: <a href="' + url + '">Redefinir senha</a>.</p><p>Se você não solicitou esta alteração, ignore esta mensagem.</p>');
 }
 
-export async function sendCustomerAccountPasswordResetEmail({ to, token }: LinkEmail) {
-  const url = linkUrl("/customer/reset-password", token);
+export async function sendCustomerAccountPasswordResetEmail({ to, token, tenantSlug }: LinkEmail) {
+  const url = linkUrl(tenantSlug ? `/empresa/${encodeURIComponent(tenantSlug)}/customer/reset-password` : "/customer/reset-password", token);
   if (process.env.NODE_ENV === "test") {
     testOutbox.push({
       to,
@@ -96,8 +96,11 @@ export async function sendCustomerAccountPasswordResetEmail({ to, token }: LinkE
   );
 }
 
-export async function sendCustomerRegistrationVerificationEmail({ to, token }: LinkEmail) {
-  const url = linkUrl("/confirmar-cadastro", token);
+export async function sendCustomerRegistrationVerificationEmail({ to, token, tenantSlug }: LinkEmail & { tenantSlug: string }) {
+  if (!tenantSlug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(tenantSlug) || tenantSlug.length > 63) {
+    throw new EmailDeliveryError(false, "EMAIL_TENANT_CONFIGURATION");
+  }
+  const url = linkUrl(`/empresa/${encodeURIComponent(tenantSlug)}/confirmar-cadastro`, token);
   if (process.env.NODE_ENV === "test") {
     testOutbox.push({ to, customerRegistrationUrl: url });
     return {};

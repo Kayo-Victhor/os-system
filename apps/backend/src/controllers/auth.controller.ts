@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { requestTenant } from "../middlewares/tenant.middleware.js";
 
 import { confirmCustomerRegistrationSchema, forgotCustomerAccountPasswordSchema, forgotPasswordSchema, loginSchema, resendCustomerRegistrationSchema, resetCustomerAccountPasswordSchema, resetPasswordSchema } from "../schemas/auth.schema.js";
 import { registerSchema } from "../schemas/user.schema.js";
@@ -55,7 +56,7 @@ export async function registerController(req: AuthenticatedRequest, res: Respons
   }
 
   try {
-    await requestCustomerRegistration(result.data);
+    await requestCustomerRegistration(result.data, requestTenant(req));
     res.status(202).json({ message: CUSTOMER_REGISTRATION_MESSAGE });
   } catch (error) {
     console.error(error);
@@ -74,7 +75,7 @@ export async function resendCustomerRegistrationController(
   }
 
   try {
-    await resendCustomerRegistration(result.data.email);
+    await resendCustomerRegistration(result.data.email, requestTenant(req));
     res.status(202).json({ message: CUSTOMER_REGISTRATION_MESSAGE });
   } catch (error) {
     console.error("Falha ao reenviar cadastro de cliente", error instanceof Error ? error.name : "erro desconhecido");
@@ -93,7 +94,7 @@ export async function confirmCustomerRegistrationController(
   }
 
   try {
-    const confirmation = await confirmCustomerRegistration(result.data.token);
+    const confirmation = await confirmCustomerRegistration(result.data.token, requestTenant(req));
     if (confirmation !== "CONFIRMED") {
       res.status(400).json({ error: "Este link de confirmação é inválido ou expirou." });
       return;
@@ -123,7 +124,7 @@ export async function loginController(req: AuthenticatedRequest, res: Response) 
   }
 
   try {
-    const session = await loginUser(result.data);
+    const session = await loginUser(result.data, requestTenant(req));
     if (!session) {
       res.status(401).json({ error: "Credenciais inválidas" });
       return;
@@ -141,7 +142,7 @@ export async function refreshController(req: AuthenticatedRequest, res: Response
   if (!presentedToken) { res.status(401).json({ error: "Sessão não encontrada" }); return; }
 
   try {
-    const session = await refreshSession(presentedToken);
+    const session = await refreshSession(presentedToken, requestTenant(req));
     if (!session) {
       clearSessionCookies(res);
       res.status(401).json({ error: "Sessão inválida ou expirada" });
@@ -157,7 +158,7 @@ export async function refreshController(req: AuthenticatedRequest, res: Response
 
 export async function logoutController(req: AuthenticatedRequest, res: Response) {
   const presentedToken = req.cookies?.[REFRESH_TOKEN_COOKIE] as string | undefined;
-  try { if (presentedToken) await revokeRefreshToken(presentedToken); } catch (error) { console.error(error); }
+  try { if (presentedToken) await revokeRefreshToken(presentedToken, requestTenant(req)); } catch (error) { console.error(error); }
   clearSessionCookies(res);
   res.status(204).send();
 }
@@ -165,7 +166,7 @@ export async function logoutController(req: AuthenticatedRequest, res: Response)
 export async function meController(req: AuthenticatedRequest, res: Response) {
   if (!req.userId) { res.status(401).json({ error: "Não autenticado" }); return; }
   const user = await prisma.user.findUnique({
-    where: { id: req.userId },
+    where: { id: req.userId, tenantId: requestTenant(req).id },
     select: { id: true, name: true, email: true, role: true, isPrimaryAdmin: true },
   });
   if (!user) {
@@ -182,7 +183,7 @@ const CUSTOMER_PASSWORD_RESET_MESSAGE =
 export async function forgotPasswordController(req: AuthenticatedRequest, res: Response) {
   const result = forgotPasswordSchema.safeParse(req.body);
   if (!result.success) { res.status(400).json({ error: "Informe um e-mail válido" }); return; }
-  try { await requestPasswordReset(result.data.email); }
+  try { await requestPasswordReset(result.data.email, requestTenant(req)); }
   catch (error) { console.error("Falha ao solicitar redefinição de senha", error instanceof Error ? error.name : "erro desconhecido"); }
   res.status(202).json({ message: PASSWORD_RESET_MESSAGE });
 }
@@ -198,7 +199,7 @@ export async function forgotCustomerAccountPasswordController(
   }
 
   try {
-    await requestCustomerAccountPasswordReset(result.data.email);
+    await requestCustomerAccountPasswordReset(result.data.email, requestTenant(req));
   } catch (error) {
     // The public response remains indistinguishable for absent, ineligible and
     // temporarily undeliverable accounts. Operational details stay server-side.
@@ -225,6 +226,7 @@ export async function resetCustomerAccountPasswordController(
     const changed = await resetCustomerAccountPassword(
       result.data.token,
       result.data.password,
+      requestTenant(req),
     );
     if (!changed) {
       res.status(400).json({ error: "Este link é inválido, expirou ou já foi utilizado." });
@@ -245,7 +247,7 @@ export async function resetPasswordController(req: AuthenticatedRequest, res: Re
   const result = resetPasswordSchema.safeParse(req.body);
   if (!result.success) { res.status(400).json({ error: "Dados inválidos", details: result.error.flatten() }); return; }
   try {
-    const changed = await resetPassword(result.data.token, result.data.password);
+    const changed = await resetPassword(result.data.token, result.data.password, requestTenant(req));
     if (!changed) { res.status(400).json({ error: "Este link é inválido, expirou ou já foi utilizado." }); return; }
     clearSessionCookies(res);
     res.json({ message: "Senha redefinida com sucesso. Entre novamente para continuar." });

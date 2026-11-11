@@ -1,5 +1,6 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { beforeEach, describe, expect, it } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import { hashPassword } from "../../src/lib/password.js";
@@ -22,6 +23,7 @@ describe("CustomerAccount — estrutura isolada de acesso do cliente", () => {
 
     const account = await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "conta-cliente@example.com",
         passwordHash: await hashPassword("correct-horse-battery-staple"),
@@ -33,6 +35,7 @@ describe("CustomerAccount — estrutura isolada de acesso do cliente", () => {
 
     await expect(testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "segunda-conta@example.com",
         passwordHash: "hash-invalido-para-teste-de-constraint",
@@ -47,6 +50,7 @@ describe("CustomerAccount — estrutura isolada de acesso do cliente", () => {
 
     await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: user.email,
         passwordHash: "hash-invalido-para-teste-de-constraint",
@@ -55,6 +59,7 @@ describe("CustomerAccount — estrutura isolada de acesso do cliente", () => {
 
     await expect(testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: otherCustomer.id,
         email: user.email,
         passwordHash: "hash-invalido-para-teste-de-constraint",
@@ -63,6 +68,7 @@ describe("CustomerAccount — estrutura isolada de acesso do cliente", () => {
 
     await expect(testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: "00000000-0000-0000-0000-000000000000",
         email: "sem-customer@example.com",
         passwordHash: "hash-invalido-para-teste-de-constraint",
@@ -131,6 +137,7 @@ describe("CustomerAccount — estrutura isolada de acesso do cliente", () => {
     const customer = await createFixtureCustomer();
     await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "segredo-nao-exposto@example.com",
         passwordHash: "hash-secreto-que-nao-pode-ser-enviado",

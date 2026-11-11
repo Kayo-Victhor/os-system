@@ -2,7 +2,7 @@ import "dotenv/config";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client.js";
-import { bootstrapPrimaryAdmin } from "../src/services/admin-bootstrap.service.js";
+import { seedInitialTenantAndAdmin } from "../src/services/initial-tenant.service.js";
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL,
@@ -20,9 +20,12 @@ async function main() {
     throw new Error("ADMIN_EMAIL e SEED_ADMIN_PASSWORD precisam estar configurados para executar o seed.");
   }
 
-  await bootstrapPrimaryAdmin(prisma.user, { email: adminEmail, password: seedPassword });
+  await seedInitialTenantAndAdmin(prisma, {
+    email: adminEmail,
+    password: seedPassword,
+  });
 
-  console.log("Administrador inicial configurado.");
+  console.log("Empresa e administrador iniciais configurados.");
 }
 
 main()

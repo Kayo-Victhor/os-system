@@ -1,6 +1,7 @@
 import type { Response } from "express";
 
 import type { AuthenticatedRequest } from "../middlewares/auth.middleware.js";
+import { requestTenant } from "../middlewares/tenant.middleware.js";
 import { operationalReportQuerySchema } from "../schemas/report.schema.js";
 import {
   getOperationalReport,
@@ -21,7 +22,7 @@ export async function operationalReportController(
   }
 
   try {
-    res.json(await getOperationalReport(resolveOperationalReportFilters(query.data)));
+    res.json(await getOperationalReport(resolveOperationalReportFilters(query.data), requestTenant(req).id));
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Erro ao carregar relatório operacional" });

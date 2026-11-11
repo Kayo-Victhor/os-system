@@ -10,6 +10,11 @@ As rotas Express não possuem prefixo interno; em produção o navegador usa
 - IDs são UUIDs.
 - datas de entidades são serializadas em ISO 8601.
 - autenticação usa cookies; o frontend envia `credentials: include`.
+- cadastro, reenvio, confirmação, login, refresh, logout, recuperação e
+  requisições autenticadas exigem
+  `x-tenant-slug`, resolvido em empresa ativa no backend. O frontend o obtém
+  de `/empresa/:slug/...`, sem fallback. JWTs exigem `tenantId` correspondente
+  à identidade no banco; a suspensão é verificada em cada requisição.
 - operações mutáveis com sessão enviam `x-csrf-token` igual ao cookie CSRF.
 - validações retornam normalmente `400` com `{ "error", "details" }`.
 - `401` indica sessão ausente/inválida; `403`, papel/ownership/CSRF/proxy;
@@ -75,6 +80,14 @@ Telefone, documento e endereço são opcionais. O solicitante não escolhe papel
 
 Uma conta suspensa não autentica. Confirmação e recuperação não revelam token em
 resposta; os links são entregues pela outbox de e-mail.
+
+O cadastro em `/empresa/:slug/registrar` persiste a empresa no pending e na
+outbox. O link de confirmação conserva esse slug; a confirmação cria cliente
+e conta no tenant do pending, rejeitando contexto divergente, empresa suspensa
+ou vínculo ausente. Reenvio e pedidos repetidos não reivindicam cadastros de
+outra empresa nem órfãos históricos. E-mails/documentos permanecem globalmente
+únicos, e conflitos continuam com resposta genérica. Ver
+[limitações da transição](MULTITENANCY.md#cadastro-público-existente).
 
 ## Portal do cliente
 

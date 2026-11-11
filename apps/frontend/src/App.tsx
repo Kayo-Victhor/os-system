@@ -6,6 +6,7 @@ import { CustomerAuthProvider } from "./context/CustomerAuthProvider.tsx";
 import { RequireAuth, RequireCustomerAuth, RequirePermission } from "./components/Guards.tsx";
 import { AppLayout } from "./components/AppLayout.tsx";
 import { CustomerPortalLayout } from "./components/CustomerPortalLayout.tsx";
+import { tenantSlugFromPath } from "./api/tenant.ts";
 
 const LoginPage = lazy(() => import("./pages/LoginPage.tsx").then(({ LoginPage }) => ({ default: LoginPage })));
 const RegisterPage = lazy(() => import("./pages/RegisterPage.tsx").then(({ RegisterPage }) => ({ default: RegisterPage })));
@@ -43,8 +44,18 @@ function CustomerAuthScope() {
 }
 
 function App() {
+  const slug = tenantSlugFromPath(window.location.pathname);
+  if (!slug) {
+    return <BrowserRouter><Suspense fallback={<RouteLoading />}><Routes>
+      <Route path="/registrar" element={<RegisterPage />} />
+      <Route path="/confirmar-cadastro" element={<ConfirmCustomerRegistrationPage />} />
+      <Route path="*" element={<main className="page-content"><h1>Empresa não informada</h1>
+        <p>Acesse o endereço da sua empresa no formato /empresa/slug/login.</p>
+        <p>Solicite o link correto ao responsável pelo atendimento.</p></main>} />
+    </Routes></Suspense></BrowserRouter>;
+  }
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={`/empresa/${slug}`} key={slug}>
         <Suspense fallback={<RouteLoading />}>
           <Routes>
           <Route path="/registrar" element={<RegisterPage />} />

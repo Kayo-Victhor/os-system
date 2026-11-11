@@ -1,5 +1,6 @@
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 import { describe, it, expect, beforeEach } from "vitest";
-import request from "supertest";
+import request from "../helpers/request.js";
 
 import app from "../../src/app.js";
 import { resetDatabase, testPrisma } from "../helpers/test-db.js";
@@ -25,6 +26,7 @@ describe("Initial admin (seed equivalent)", () => {
     const admin = await testPrisma.user.create({
       data: {
         name: "Administrador",
+        tenantId: INITIAL_TENANT.id,
         email: "admin@os-system.local",
         password: passwordHash,
         role: "ADMIN",
@@ -63,7 +65,7 @@ describe("POST /users — creation (admin only)", () => {
       expect(res.body.role).toBe(role);
       expect(res.body.password).toBeUndefined();
 
-      const stored = await testPrisma.user.findUniqueOrThrow({
+      const stored = await testPrisma.user.findFirstOrThrow({
         where: { email: `${role.toLowerCase()}-novo@example.com` },
       });
       expect(stored.role).toBe(role);
@@ -106,6 +108,7 @@ describe("POST /users — creation (admin only)", () => {
     const customer = await createFixtureCustomer();
     await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "cliente.identidade@example.com",
         passwordHash: "hash-de-teste",
@@ -376,6 +379,7 @@ describe("PATCH /users/:id — update", () => {
     const customer = await createFixtureCustomer();
     await testPrisma.customerAccount.create({
       data: {
+        tenantId: INITIAL_TENANT.id,
         customerId: customer.id,
         email: "portal.cliente@example.com",
         passwordHash: "hash-de-teste",

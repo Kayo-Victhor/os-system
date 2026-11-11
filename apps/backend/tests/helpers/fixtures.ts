@@ -1,6 +1,7 @@
 import { testPrisma } from "./test-db.js";
 import { hashPassword } from "../../src/lib/password.js";
 import type { UserRole } from "../../src/generated/prisma/client.js";
+import { INITIAL_TENANT } from "../../src/domain/tenant.js";
 
 export const FIXTURE_PASSWORD = "correct-horse-battery-staple";
 
@@ -17,6 +18,7 @@ export async function createFixtureUser(
     email?: string;
     password?: string;
     isPrimaryAdmin?: boolean;
+    tenantId?: string;
   } = {},
 ) {
   const password = overrides.password ?? FIXTURE_PASSWORD;
@@ -29,6 +31,7 @@ export async function createFixtureUser(
       password: passwordHash,
       role,
       isPrimaryAdmin: overrides.isPrimaryAdmin ?? false,
+      tenantId: overrides.tenantId === undefined ? INITIAL_TENANT.id : overrides.tenantId,
     },
   });
 
@@ -42,6 +45,7 @@ export async function createFixtureCustomer(
     phone: string;
     document: string;
     address: string;
+    tenantId: string;
   }> = {},
 ) {
   return testPrisma.customer.create({
@@ -51,6 +55,7 @@ export async function createFixtureCustomer(
       phone: overrides.phone ?? "11999998888",
       document: overrides.document ?? unique("doc"),
       address: overrides.address,
+      tenantId: overrides.tenantId === undefined ? INITIAL_TENANT.id : overrides.tenantId,
     },
   });
 }
@@ -63,6 +68,7 @@ export async function createFixtureServiceOrder(params: {
   description?: string;
   status?: "OPEN" | "IN_PROGRESS" | "WAITING" | "COMPLETED" | "CANCELLED";
   priority?: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
+  tenantId?: string;
 }) {
   return testPrisma.serviceOrder.create({
     data: {
@@ -73,6 +79,7 @@ export async function createFixtureServiceOrder(params: {
       customerId: params.customerId,
       createdById: params.createdById,
       technicianId: params.technicianId ?? null,
+      tenantId: params.tenantId === undefined ? INITIAL_TENANT.id : params.tenantId,
     },
   });
 }
